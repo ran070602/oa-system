@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: ${FLOWABLE_TEST_DB_URL}
+    username: ${FLOWABLE_TEST_DB_USERNAME}
+    password: ${FLOWABLE_TEST_DB_PASSWORD}
+  sql:
+    init:
+      mode: never
+flowable:
+  database-schema-update: "true"
+  async-executor-activate: false
+  async-history-executor-activate: false
+  history-level: audit
+  process-definition-location-prefix: classpath:/flowable-test/
+  idm:
+    enabled: false
+  eventregistry:
+    enabled: false
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+server:
+  address: 127.0.0.1

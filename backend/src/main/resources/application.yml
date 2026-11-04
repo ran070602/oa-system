@@ -1,4 +1,6 @@
 spring:
+  liquibase:
+    enabled: false
   application:
     name: oa-backend
   datasource:
@@ -10,6 +12,8 @@ spring:
       mode: never
 server:
   address: 127.0.0.1
+flowable:
+  database-schema-update: "false"
 management:
   endpoints:
     web:

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:flowable="http://flowable.org/bpmn" targetNamespace="urn:oa:sandbox">
+  <process id="twoLevelApproval" name="两级串行审批验证" isExecutable="true">
+    <startEvent id="start"/>
+    <sequenceFlow id="toDepartment" sourceRef="start" targetRef="departmentApproval"/>
+    <userTask id="departmentApproval" name="部门负责人审批" flowable:assignee="${firstApproverId}"/>
+    <sequenceFlow id="toSuperior" sourceRef="departmentApproval" targetRef="superiorApproval"/>
+    <userTask id="superiorApproval" name="上级负责人审批" flowable:assignee="${secondApproverId}"/>
+    <sequenceFlow id="toEnd" sourceRef="superiorApproval" targetRef="end"/>
+    <endEvent id="end"/>
+  </process>
+</definitions>
