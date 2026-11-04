@@ -1,0 +1,42 @@
+# Local secrets and production configuration
+.env
+.env.*
+*.env
+*.pem
+*.key
+*.p12
+*.jks
+credentials*
+secrets*
+application-prod*
+application-production*
+application-local*
+*.local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+# Logs and build output
+*.log
+logs/
+target/
+build/
+out/
+.gradle/
+*.class
+*.jar
+*.war
+# Private data and database exports
+private/
+employee-data/
+exports/
+backups/
+*.dump
+*.sql.gz
+*.csv
+*.xlsx
+*.xls
+*.sql
+!database/01_schema.sql
+!database/02_init_data.sql
+!database/03_verify.sql
