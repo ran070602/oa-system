@@ -3,6 +3,7 @@ package com.oa;
 import com.oa.modules.organization.application.EmployeeDirectory;
 import com.oa.modules.organization.infrastructure.OrganizationMapper;
 import com.oa.modules.system.infrastructure.LoginAccountMapper;
+import com.oa.modules.system.infrastructure.AuthSessionMapper;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,8 @@ class FoundationTest {
     @MockitoBean LoginAccountMapper accounts;
     @MockitoBean EmployeeDirectory employees;
     @MockitoBean OrganizationMapper organization;
+    @MockitoBean AuthSessionMapper sessions;
+    @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired MockMvc mvc;
     @Autowired Validator validator;
     @Autowired ObjectMapper json;
@@ -38,6 +41,7 @@ class FoundationTest {
     static void jwtKey(DynamicPropertyRegistry properties) {
         properties.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder()
                 .encodeToString(new byte[32]));
+        properties.add("oa.auth.web-origin", () -> "http://localhost:5173");
     }
 
     @Test void enforcesPageLimits() {
@@ -46,6 +50,32 @@ class FoundationTest {
     @Test void anonymousIsRejected() throws Exception {
         mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/employees")).andExpect(status().isUnauthorized());
+    }
+    @Test void csrfChecksOriginAndCustomHeader() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
+                .header("Origin", "https://attacker.example").header("X-OA-CSRF", "1"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
+                .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test void databaseFailureDoesNotBecomeAuthenticationFailure() throws Exception {
+        var now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("oa-system").subject("3").claim("sid", java.util.UUID.randomUUID().toString())
+                .issuedAt(now).expiresAt(now.plusSeconds(60)).build();
+        var header = org.springframework.security.oauth2.jwt.JwsHeader
+                .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        var token = jwtEncoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header, claims))
+                .getTokenValue();
+        when(sessions.active(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(3L)))
+                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("database unavailable"));
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
     }
     @Test void invalidBearerIsRejected() throws Exception {
         mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer invalid"))
@@ -69,16 +99,20 @@ class FoundationTest {
     }
 
     @Test void loginAndLiveAuthorization() throws Exception {
+        when(transactions.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
         String password = java.util.UUID.randomUUID().toString();
         when(accounts.credentials("demo.engineer")).thenReturn(new LoginAccountMapper.Credentials(
                 3, new BCryptPasswordEncoder().encode(password)));
         when(accounts.enabled(3)).thenReturn(true);
+        when(sessions.active(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(3L))).thenReturn(true);
         when(employees.findActive(3)).thenReturn(new EmployeeDirectory.Employee(
                 3, "E003", "技术部员工", "TECH", "技术部", "职员"));
         when(accounts.roles(3)).thenReturn(java.util.List.of("EMPLOYEE"));
         when(accounts.permissions(3)).thenReturn(java.util.List.of("leave.submit","leave.withdraw"));
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                .post("/api/v1/auth/login").contentType("application/json")
+                .post("/api/v1/auth/login").header("Origin", "http://localhost:5173")
+                .header("X-OA-CSRF", "1").contentType("application/json")
                 .content(json.writeValueAsBytes(java.util.Map.of("loginName","demo.engineer","password",password))))
                 .andExpect(status().isOk()).andReturn().getResponse();
         String token = json.readTree(response.getContentAsString()).path("data").path("accessToken").asText();
@@ -92,6 +126,8 @@ class FoundationTest {
                 .andExpect(status().isUnauthorized());
     }
     @Test void disabledAndDepartedAccountsCannotLogIn() {
+        when(transactions.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
         String password = java.util.UUID.randomUUID().toString();
         when(accounts.credentials("disabled")).thenReturn(null);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> login.authenticate("disabled", password))

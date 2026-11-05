@@ -1,11 +1,20 @@
 package com.oa.modules.system.application;
 
 import com.oa.modules.organization.application.EmployeeDirectory;
+import com.oa.modules.system.infrastructure.AuthSessionMapper;
 import com.oa.modules.system.infrastructure.LoginAccountMapper;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Base64;
 import java.util.List;
+import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -13,41 +22,122 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Profile("!flowable-test")
 @RequiredArgsConstructor
 public class EmployeeLoginService {
-    public static final long TOKEN_SECONDS = 1800;
+    public static final long TOKEN_SECONDS = 900;
+    public static final long SESSION_SECONDS = 7 * 24 * 60 * 60;
     private final LoginAccountMapper accounts;
     private final EmployeeDirectory employees;
     private final JwtEncoder jwtEncoder;
+    private final AuthSessionMapper sessions;
+    private final byte[] signingKey;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final String dummyHash = encoder.encode("unused login verification");
+    private final SecureRandom random = new SecureRandom();
 
-    public String authenticate(String loginName, String password) {
+    public record LoginTokens(String accessToken, String refreshToken, long refreshSeconds) {}
+
+    @Transactional
+    public LoginTokens authenticate(String loginName, String password) {
         var account = accounts.credentials(loginName);
         String hash = account == null ? dummyHash : account.passwordHash();
         if (password.getBytes(StandardCharsets.UTF_8).length > 72
                 || !encoder.matches(password, hash) || account == null || employees.findActive(account.id()) == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            throw unauthorized();
         }
+        String id = UUID.randomUUID().toString();
+        String refresh = refreshToken(id);
+        Instant expires = Instant.now().plusSeconds(SESSION_SECONDS);
+        sessions.create(id, account.id(), digest(refresh), LocalDateTime.ofInstant(expires, ZoneOffset.UTC));
+        return new LoginTokens(accessToken(account.id(), id), refresh, SESSION_SECONDS);
+    }
+
+    @Transactional
+    public LoginTokens refresh(String token) {
+        var session = lockedSession(token);
+        if (session.revokedAt() != null || !session.expiresAt().isAfter(LocalDateTime.now(ZoneOffset.UTC))) {
+            throw unauthorized();
+        }
+        current(session.userId());
+        byte[] tokenHash = digest(token);
+        String replacement = nextRefreshToken(session.id(), token);
+        if (MessageDigest.isEqual(session.refreshHash(), tokenHash)) {
+            if (sessions.rotate(session.id(), tokenHash, digest(replacement)) != 1) throw unauthorized();
+        } else if (!session.previousValid() || session.previousRefreshHash() == null
+                || !MessageDigest.isEqual(session.previousRefreshHash(), tokenHash)
+                || !MessageDigest.isEqual(session.refreshHash(), digest(replacement))) {
+            throw unauthorized();
+        }
+        long remaining = Math.max(0, session.expiresAt().toEpochSecond(ZoneOffset.UTC) - Instant.now().getEpochSecond());
+        return new LoginTokens(accessToken(session.userId(), session.id()), replacement, remaining);
+    }
+
+    @Transactional
+    public void logout(String token) {
+        var session = lockedSession(token);
+        byte[] hash = digest(token);
+        boolean matchesCurrent = MessageDigest.isEqual(session.refreshHash(), hash);
+        boolean matchesPrevious = session.previousRefreshHash() != null
+                && MessageDigest.isEqual(session.previousRefreshHash(), hash);
+        if (!matchesCurrent && !matchesPrevious) throw unauthorized();
+        sessions.revoke(session.id());
+    }
+
+    public void validateSession(String id, long userId) {
+        if (id == null || !sessions.active(id, userId)) throw unauthorized();
+        current(userId);
+    }
+
+    private AuthSessionMapper.Session lockedSession(String token) {
+        if (token == null || !token.matches("[0-9a-f-]{36}\\.[A-Za-z0-9_-]{43}")) throw unauthorized();
+        String id = token.substring(0, 36);
+        try { UUID.fromString(id); } catch (IllegalArgumentException ex) { throw unauthorized(); }
+        var session = sessions.lock(id);
+        if (session == null) throw unauthorized();
+        return session;
+    }
+
+    private String refreshToken(String id) {
+        byte[] secret = new byte[32];
+        random.nextBytes(secret);
+        return id + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
+    }
+
+    private byte[] digest(String token) {
+        try { return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)); }
+        catch (NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
+    }
+
+    private String nextRefreshToken(String id, String token) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(signingKey, "HmacSHA256"));
+            byte[] value = mac.doFinal(("oa-refresh-v1:" + token).getBytes(StandardCharsets.UTF_8));
+            return id + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(value);
+        } catch (java.security.GeneralSecurityException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private String accessToken(long userId, String sessionId) {
         Instant now = Instant.now();
-        var claims = JwtClaimsSet.builder().issuer("oa-system").subject(Long.toString(account.id()))
-                .issuedAt(now).expiresAt(now.plusSeconds(TOKEN_SECONDS)).build();
+        var claims = JwtClaimsSet.builder().issuer("oa-system").subject(Long.toString(userId))
+                .claim("sid", sessionId).issuedAt(now).expiresAt(now.plusSeconds(TOKEN_SECONDS)).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
                 .getTokenValue();
     }
 
+    private ResponseStatusException unauthorized() { return new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
+
     public EmployeeDirectory.Employee current(Long userId) {
-        if (userId == null || !accounts.enabled(userId)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
+        if (userId == null || !accounts.enabled(userId)) throw unauthorized();
         var employee = employees.findActive(userId);
-        if (employee == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
+        if (employee == null) throw unauthorized();
         return employee;
     }
 

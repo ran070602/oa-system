@@ -2,12 +2,17 @@ package com.oa.modules.system.interfaces;
 
 import com.oa.common.api.ApiResponse;
 import com.oa.modules.system.application.EmployeeLoginService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.time.Duration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -17,7 +22,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
 public class EmployeeLoginController {
+    private static final String REFRESH_COOKIE = "oa_refresh";
     private final EmployeeLoginService service;
+    @Value("${oa.auth.cookie-secure:true}")
+    private boolean cookieSecure;
     public record Login(@NotBlank @Size(max = 80) String loginName,
                         @NotBlank @Size(max = 72) String password) {}
     public record Token(String accessToken, String tokenType, long expiresIn) {}
@@ -26,9 +34,34 @@ public class EmployeeLoginController {
                               List<String> roles, List<String> permissions) {}
 
     @PostMapping(value = "/login", consumes = "application/json")
-    public ApiResponse<Token> login(@Valid @RequestBody Login input) {
-        return ApiResponse.success(new Token(service.authenticate(input.loginName(), input.password()),
-                "Bearer", EmployeeLoginService.TOKEN_SECONDS));
+    public ApiResponse<Token> login(@Valid @RequestBody Login input, HttpServletResponse response) {
+        return issue(service.authenticate(input.loginName(), input.password()), response);
+    }
+
+    @PostMapping("/refresh")
+    public ApiResponse<Token> refresh(@CookieValue(value = REFRESH_COOKIE, required = false) String refresh,
+                                      HttpServletResponse response) {
+        return issue(service.refresh(refresh), response);
+    }
+
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(@CookieValue(value = REFRESH_COOKIE, required = false) String refresh,
+                                    HttpServletResponse response) {
+        if (refresh != null) service.logout(refresh);
+        setCookie(response, "", 0);
+        return ApiResponse.success(null);
+    }
+
+    private ApiResponse<Token> issue(EmployeeLoginService.LoginTokens tokens, HttpServletResponse response) {
+        setCookie(response, tokens.refreshToken(), tokens.refreshSeconds());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ApiResponse.success(new Token(tokens.accessToken(), "Bearer", EmployeeLoginService.TOKEN_SECONDS));
+    }
+
+    private void setCookie(HttpServletResponse response, String value, long maxAge) {
+        response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(REFRESH_COOKIE, value)
+                .httpOnly(true).secure(cookieSecure).sameSite("Strict").path("/api/v1/auth")
+                .maxAge(Duration.ofSeconds(maxAge)).build().toString());
     }
 
     @GetMapping("/me")

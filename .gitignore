@@ -42,3 +42,5 @@ backups/
 !database/02_init_data.sql
 !database/03_verify.sql
 !database/04_seed_15_employees.sql
+!database/05_auth_session.sql
+!database/06_auth_refresh_retry.sql
