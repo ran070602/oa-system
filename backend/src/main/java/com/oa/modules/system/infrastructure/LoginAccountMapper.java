@@ -2,6 +2,7 @@ package com.oa.modules.system.infrastructure;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
+import java.util.List;
 
 @Mapper
 public interface LoginAccountMapper {
@@ -20,4 +21,15 @@ public interface LoginAccountMapper {
               WHERE ur.user_id = #{id} AND p.permission_code = #{permission})
             """)
     boolean permitted(long id, String permission);
+
+    @Select("SELECT r.role_code FROM sys_user_role ur JOIN sys_role r ON r.id=ur.role_id WHERE ur.user_id=#{id} ORDER BY r.role_code")
+    List<String> roles(long id);
+
+    @Select("""
+            SELECT DISTINCT p.permission_code FROM sys_user_role ur
+            JOIN sys_role_permission rp ON rp.role_id=ur.role_id
+            JOIN sys_permission p ON p.id=rp.permission_id
+            WHERE ur.user_id=#{id} ORDER BY p.permission_code
+            """)
+    List<String> permissions(long id);
 }

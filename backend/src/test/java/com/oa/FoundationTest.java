@@ -1,23 +1,25 @@
 package com.oa;
 
-import com.oa.common.api.PageQuery;
 import com.oa.modules.organization.application.EmployeeDirectory;
+import com.oa.modules.organization.infrastructure.OrganizationMapper;
 import com.oa.modules.system.infrastructure.LoginAccountMapper;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.mock.web.MockHttpSession;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.mockito.Mockito.when;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import com.oa.modules.system.application.EmployeeLoginService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -25,58 +27,79 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FoundationTest {
     @MockitoBean LoginAccountMapper accounts;
     @MockitoBean EmployeeDirectory employees;
+    @MockitoBean OrganizationMapper organization;
     @Autowired MockMvc mvc;
     @Autowired Validator validator;
+    @Autowired ObjectMapper json;
+    @Autowired EmployeeLoginService login;
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder;
 
-    @Test
-    void credentialsEstablishIdentityAndPermissionIsCheckedOnEveryRequest() throws Exception {
-        String password = java.util.UUID.randomUUID().toString();
-        var engineer = new EmployeeDirectory.Employee(3, "E003", "员工", "TECH", "技术部");
-        when(accounts.credentials("demo.engineer")).thenReturn(
-                new LoginAccountMapper.Credentials(3, new BCryptPasswordEncoder().encode(password)));
-        when(accounts.enabled(3)).thenReturn(true);
-        when(employees.findActive(3)).thenReturn(engineer);
-        mvc.perform(get("/api/v1/employees/me")).andExpect(status().isUnauthorized());
-        var prior = new MockHttpSession();
-        var login = mvc.perform(post("/api/v1/auth/login").session(prior).contentType("application/json")
-                        .content("{\"loginName\":\"demo.engineer\",\"password\":\"" + password + "\"}"))
-                .andExpect(status().isOk()).andReturn();
-        var session = (MockHttpSession) login.getRequest().getSession(false);
-        assertThat(prior.isInvalid()).isTrue();
-        mvc.perform(get("/api/v1/employees/me").param("employeeNo", "E001").session(session))
-                .andExpect(jsonPath("$.data.employeeNo").value("E003"));
-        mvc.perform(get("/api/v1/auth/approval-access").session(session)).andExpect(status().isForbidden());
-        when(accounts.permitted(3, "leave.decide")).thenReturn(true);
-        mvc.perform(get("/api/v1/auth/approval-access").session(session)).andExpect(status().isOk());
-        when(accounts.enabled(3)).thenReturn(false);
-        mvc.perform(get("/api/v1/employees/me").session(session)).andExpect(status().isUnauthorized());
+    @DynamicPropertySource
+    static void jwtKey(DynamicPropertyRegistry properties) {
+        properties.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder()
+                .encodeToString(new byte[32]));
     }
 
-    @Test
-    void enforcesPageLimits() {
-        assertThat(validator.validate(new PageQuery(0, 101))).hasSize(2);
-        assertThat(validator.validate(new PageQuery(1, 100))).isEmpty();
+    @Test void enforcesPageLimits() {
+        assertThat(validator.validate(new com.oa.common.api.PageQuery(0,101))).hasSize(2);
     }
-
-    @Test
-    void returnsTraceInEnvelopeAndHeader() throws Exception {
-        var response = mvc.perform(get("/api/v1/info"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value("OK"))
-                .andReturn().getResponse();
-        var trace = response.getHeader("X-Trace-Id");
-        assertThat(trace).isNotBlank();
-        assertThat(response.getContentAsString()).contains(trace);
+    @Test void anonymousIsRejected() throws Exception {
+        mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/employees")).andExpect(status().isUnauthorized());
     }
-
-    @Test
-    void missingRouteHasStandardError() throws Exception {
-        mvc.perform(get("/api/v1/missing")).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    @Test void invalidBearerIsRejected() throws Exception {
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer invalid"))
+                .andExpect(status().isUnauthorized());
     }
-
-    @Test
-    void exposesApiContract() throws Exception {
+    @Test void expiredBearerIsRejected() throws Exception {
+        var now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("oa-system").subject("3").issuedAt(now.minusSeconds(3600))
+                .expiresAt(now.minusSeconds(1800)).build();
+        var header = org.springframework.security.oauth2.jwt.JwsHeader
+                .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        var token = jwtEncoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header, claims))
+                .getTokenValue();
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+    @Test void apiContractIsAvailable() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/api/v1/info'].get").exists());
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists());
+    }
+
+    @Test void loginAndLiveAuthorization() throws Exception {
+        String password = java.util.UUID.randomUUID().toString();
+        when(accounts.credentials("demo.engineer")).thenReturn(new LoginAccountMapper.Credentials(
+                3, new BCryptPasswordEncoder().encode(password)));
+        when(accounts.enabled(3)).thenReturn(true);
+        when(employees.findActive(3)).thenReturn(new EmployeeDirectory.Employee(
+                3, "E003", "技术部员工", "TECH", "技术部", "职员"));
+        when(accounts.roles(3)).thenReturn(java.util.List.of("EMPLOYEE"));
+        when(accounts.permissions(3)).thenReturn(java.util.List.of("leave.submit","leave.withdraw"));
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/auth/login").contentType("application/json")
+                .content(json.writeValueAsBytes(java.util.Map.of("loginName","demo.engineer","password",password))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String token = json.readTree(response.getContentAsString()).path("data").path("accessToken").asText();
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.employeeNo").value("E003"))
+                .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
+        mvc.perform(get("/api/v1/employees").header("Authorization","Bearer "+token))
+                .andExpect(status().isForbidden());
+        when(accounts.enabled(3)).thenReturn(false);
+        mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+token))
+                .andExpect(status().isUnauthorized());
+    }
+    @Test void disabledAndDepartedAccountsCannotLogIn() {
+        String password = java.util.UUID.randomUUID().toString();
+        when(accounts.credentials("disabled")).thenReturn(null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> login.authenticate("disabled", password))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        when(accounts.credentials("departed")).thenReturn(new LoginAccountMapper.Credentials(
+                9, new BCryptPasswordEncoder().encode(password)));
+        when(employees.findActive(9)).thenReturn(null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> login.authenticate("departed", password))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
 }

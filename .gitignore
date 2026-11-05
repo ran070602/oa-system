@@ -41,3 +41,4 @@ backups/
 !database/01_schema.sql
 !database/02_init_data.sql
 !database/03_verify.sql
+!database/04_seed_15_employees.sql
