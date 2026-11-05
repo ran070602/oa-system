@@ -8,13 +8,14 @@
       "DOM"
     ],
     "strict": true,
-    "types": [
-      "vite/client"
-    ],
+    "types": ["vite/client", "vitest/globals"],
     "skipLibCheck": true
   },
   "include": [
     "src/**/*",
-    "vite.config.ts"
+    "tests/**/*",
+    "vite.config.ts",
+    "playwright.config.ts",
+    "playwright.production.config.ts"
   ]
 }
