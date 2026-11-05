@@ -11,6 +11,7 @@ secrets*
 application-prod*
 application-production*
 application-local*
+!backend/src/main/resources/application-local.yml
 *.local.properties
 .idea/
 *.iml

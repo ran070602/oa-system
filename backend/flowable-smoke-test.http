@@ -1,0 +1,31 @@
+@base_url = http://127.0.0.1:8080
+@processInstanceId = paste-instance-id
+@firstTaskId = paste-first-task-id
+@secondTaskId = paste-second-task-id
+
+### 1 启动，把 data.processInstanceId 粘贴到文件顶部
+POST {{base_url}}/api/dev/flowable/process-instances
+Content-Type: application/json
+
+{"businessKey":"LEAVE-DEMO-001","applicantId":"E003","firstApproverId":"E002","secondApproverId":"E001"}
+
+### 2 按当前实例筛选，把 taskId 复制到 firstTaskId
+GET {{base_url}}/api/dev/flowable/tasks?assignee=E002
+
+### 3 完成一级
+POST {{base_url}}/api/dev/flowable/tasks/{{firstTaskId}}/complete
+Content-Type: application/json
+
+{"operatorId":"E002","comment":"一级审批通过"}
+
+### 4 找到同一实例的新 taskId，复制到 secondTaskId
+GET {{base_url}}/api/dev/flowable/tasks?assignee=E001
+
+### 5 完成二级
+POST {{base_url}}/api/dev/flowable/tasks/{{secondTaskId}}/complete
+Content-Type: application/json
+
+{"operatorId":"E001","comment":"二级审批通过"}
+
+### 6 检查 ENDED、空活动列表和两条已完成历史
+GET {{base_url}}/api/dev/flowable/process-instances/{{processInstanceId}}

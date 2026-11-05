@@ -1,0 +1,32 @@
+package com.oa.infrastructure.web;
+
+import com.oa.common.api.ApiResponse;
+import com.oa.common.exception.ErrorCode;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+@Slf4j
+@RestControllerAdvice
+public class ApiExceptionHandler {
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ApiResponse<Void>> invalidInput() {
+        return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ApiResponse<Void>> handle(Exception exception) {
+        int status = exception instanceof ErrorResponse error ? error.getStatusCode().value() : 500;
+        if (status >= 500) {
+            log.error("Unhandled request failure", exception);
+        }
+        var response = ResponseEntity.status(status);
+        if (exception instanceof ErrorResponse error) {
+            response.headers(error.getHeaders());
+        }
+        return response.body(ApiResponse.failure(ErrorCode.fromStatus(status)));
+    }
+}
