@@ -123,6 +123,7 @@ class LeaveDatabaseIT {
         String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
         String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
         String director = login("demo.director", System.getenv("OA_LEAVE_IT_DIRECTOR_PASSWORD"));
+        String headquartersEmployee = login("demo.e005", System.getenv("OA_LEAVE_IT_HQ_PASSWORD"));
         var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(1000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(10000)).withMinute(0).withSecond(0).withNano(0);
         String requestId = UUID.randomUUID().toString();
         var request = new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(72), "integration fixture", requestId);
@@ -132,6 +133,12 @@ class LeaveDatabaseIT {
         assertThat(preview.getStatus()).isEqualTo(200);
         assertThat(json.readTree(preview.getContentAsString()).path("data").path("durationHours").asLong()).isEqualTo(72);
         assertThat(json.readTree(preview.getContentAsString()).path("data").path("estimatedNodes").size()).isEqualTo(2);
+        var headquartersPreview = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/preview")
+                .header("Authorization", "Bearer " + headquartersEmployee).contentType("application/json").content(body)).andReturn().getResponse();
+        assertThat(headquartersPreview.getStatus()).isEqualTo(200);
+        var headquartersNodes = json.readTree(headquartersPreview.getContentAsString()).path("data").path("estimatedNodes");
+        assertThat(headquartersNodes.size()).isEqualTo(1);
+        assertThat(headquartersNodes.get(0).path("assigneeName").asText()).isEqualTo("总部负责人");
         var invalidBody = json.writeValueAsBytes(java.util.Map.of("leaveType", "PERSONAL", "startTime", start.plusMinutes(1).toString(), "endTime", start.plusHours(2).toString()));
         var invalid = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/preview")
                 .header("Authorization", "Bearer " + employee).contentType("application/json").content(invalidBody)).andReturn().getResponse();

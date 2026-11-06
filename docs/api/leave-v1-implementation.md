@@ -12,7 +12,7 @@
 
 在 `backend` 下运行 `mvn -B -ntp verify`；默认包含常规单测与按条件启用的认证数据库 `*Test`，未设置 `OA_AUTH_IT=1` 时认证数据库测试会跳过。默认命令不包含 `LeaveDatabaseIT` 和 `FlowableSandboxIT`。审批人单测可单独运行 `mvn -B -ntp '-Dtest=LeaveApproverDirectoryTest' test`。
 
-显式运行 `LeaveDatabaseIT` 需要进程环境变量 `OA_LEAVE_IT=1`、`OA_AUTH_IT_USERNAME`、`OA_AUTH_IT_PASSWORD`、`OA_LEAVE_IT_EMP_PASSWORD`、`OA_LEAVE_IT_MANAGER_PASSWORD`、`OA_LEAVE_IT_DIRECTOR_PASSWORD`；最后三个分别对应隔离库中的 E003、E002、E001。只写变量名，不要把值写进脚本或日志。确认隔离库和数据归属后运行 `mvn -B -ntp '-Dtest=LeaveDatabaseIT' test`；模拟 UTC JVM 可额外设置 `OA_LEAVE_IT_EXPECT_UTC=1` 并传入 `-Duser.timezone=UTC`。测试会初始化缺少的 Flowable 表并保留部分 fixture 和会话，不删除已有数据。
+显式运行 `LeaveDatabaseIT` 需要进程环境变量 `OA_LEAVE_IT=1`、`OA_AUTH_IT_USERNAME`、`OA_AUTH_IT_PASSWORD`、`OA_LEAVE_IT_EMP_PASSWORD`、`OA_LEAVE_IT_MANAGER_PASSWORD`、`OA_LEAVE_IT_DIRECTOR_PASSWORD`、`OA_LEAVE_IT_HQ_PASSWORD`；最后四个分别对应隔离库中的 E003、E002、E001、E005。只写变量名，不要把值写进脚本或日志。确认隔离库和数据归属后运行 `mvn -B -ntp '-Dtest=LeaveDatabaseIT' test`；模拟 UTC JVM 可额外设置 `OA_LEAVE_IT_EXPECT_UTC=1` 并传入 `-Duser.timezone=UTC`。测试会初始化缺少的 Flowable 表并保留部分 fixture 和会话，不删除已有数据。
 
 该测试的提交与并发场景会产生持久 fixture；随机未来时间并不能保证永不与其他测试或人工数据冲突。建议后续使用专门获授权的独立测试库与唯一测试运行标记；清理只能针对确认归属的测试数据制定方案并经授权，不能清空或删除现有共享数据。当前测试代码固定 `oa_auth_test`，尚不支持每次自动切换新库。
 
