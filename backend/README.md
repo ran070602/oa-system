@@ -4,20 +4,23 @@
 
 ## 构建与测试
 
-在本目录使用 Maven 3.9.4 运行 `mvn verify`。Java 编译目标为 21，本机可用 JDK 25 构建。测试使用独立 test profile，不需要数据库凭据。MyBatis-Plus Boot 3 starter 与分页插件均为 3.5.18，Spring Boot 为 3.5.16。
+在本目录使用 Maven 3.9.4 运行 `mvn verify`。Java 编译目标为 21，本机可用 JDK 25 构建。认证数据库用例在未设置 `OA_AUTH_IT=1` 时跳过；请假 `LeaveDatabaseIT` 和 Flowable 沙箱 `FlowableSandboxIT` 不由默认命令执行，须分别显式启用并指定隔离库。构建和测试不会执行仓库内初始化 SQL。
 
 ## 本地启动
 
-先准备已初始化的 MySQL 8 oa_demo。在 PowerShell 中运行下列命令，密码通过隐藏输入传给当前进程环境。也可以通过 IDEA 运行配置注入这三个变量，使用 local profile。服务默认仅监听回环地址。
+统一使用隔离库 `oa_auth_test`、后端 8080 和前端 `http://localhost:5173`。确认隔离库已准备 OA 结构、认证会话迁移、`07_leave_flowable_v1.sql` 和 Flowable 7.2.0 表，不要重复执行迁移。密码与密钥通过隐藏输入传入当前进程，服务只监听回环地址。前端操作见 [联调说明](../docs/testing/auth-runtime-review.md)。
 
 ```powershell
-$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/oa_demo'
+$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/oa_auth_test'
 $env:DB_USERNAME = Read-Host 'Local MySQL username'
 $env:DB_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Local MySQL password' -AsSecureString)).Password
+$env:AUTH_JWT_SECRET = [Net.NetworkCredential]::new('', (Read-Host 'Base64 signing key' -AsSecureString)).Password
+$env:OA_AUTH_WEB_ORIGIN = 'http://localhost:5173'
+$env:OA_AUTH_COOKIE_SECURE = 'false'
 try {
-    java -jar target/oa-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
+    mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local,leave' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
 } finally {
-    Remove-Item Env:DB_PASSWORD
+    Remove-Item Env:DB_PASSWORD,Env:AUTH_JWT_SECRET -ErrorAction SilentlyContinue
 }
 ```
 
