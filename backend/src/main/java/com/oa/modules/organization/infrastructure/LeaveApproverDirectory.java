@@ -34,7 +34,9 @@ public class LeaveApproverDirectory implements ApproverDirectory {
         if (!applicantManagesDepartment) approvers.add(validManager(department.managerId(), applicantId));
         if (applicantManagesDepartment || durationHours >= 72) {
             var root = validManager(rootManagerId, applicantId);
-            approvers.add(root);
+            if (approvers.stream().noneMatch(person -> person.employeeId() == root.employeeId())) {
+                approvers.add(root);
+            }
         }
         return List.copyOf(approvers);
     }

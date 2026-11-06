@@ -6,6 +6,8 @@ spring:
     hikari:
       data-source-properties:
         nullDatabaseMeansCurrent: "true"
+        connectionTimeZone: "+08:00"
+        forceConnectionTimeZoneToSession: "true"
 flowable:
   database-schema-update: "false"
   async-executor-activate: false

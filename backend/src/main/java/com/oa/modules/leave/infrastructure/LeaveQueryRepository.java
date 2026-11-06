@@ -36,18 +36,19 @@ public class LeaveQueryRepository {
         long total = java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)" + FROM + where, Long.class, identity));
         String select = "SELECT a.id,a.leave_type,e.id,e.name,d.name,a.start_at,a.end_at,a.reason,a.created_at,t.ID_,t.TASK_DEF_KEY_,t.NAME_,t.CREATE_TIME_,t.ASSIGNEE_,v.TEXT_";
         var rows = jdbc.query(select + FROM + where + " ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?", (rs, n) -> {
-            var start = rs.getTimestamp(6).toLocalDateTime();
-            var end = rs.getTimestamp(7).toLocalDateTime();
+            var start = rs.getObject(6, java.time.LocalDateTime.class);
+            var end = rs.getObject(7, java.time.LocalDateTime.class);
             String assignee = rs.getString(14);
             String name = assignee == null ? null : jdbc.query("SELECT name FROM org_employee WHERE employee_no=?", x -> x.next() ? x.getString(1) : null, assignee);
             return new Summary(Long.toString(rs.getLong(1)), "leave", rs.getString(2), Long.toString(rs.getLong(3)),
                     rs.getString(4), rs.getString(5), start.atOffset(ZoneOffset.ofHours(8)).toString(),
                     end.atOffset(ZoneOffset.ofHours(8)).toString(), Duration.between(start,end).toHours(), rs.getString(8),
-                    rs.getString(10) == null ? rs.getString(15) : "PENDING", format(rs.getTimestamp(9)), rs.getString(10) == null ? null : new CurrentNode(rs.getString(11),rs.getString(12),name),
+                    rs.getString(10) == null ? rs.getString(15) : "PENDING", formatLocal(rs.getObject(9, java.time.LocalDateTime.class)), rs.getString(10) == null ? null : new CurrentNode(rs.getString(11),rs.getString(12),name),
                     List.of(), todo ? rs.getString(10) : null, todo ? format(rs.getTimestamp(13)) : null);
         }, identity, size, (page - 1) * size);
         return new PageResult<>(page,size,total,rows);
     }
 
-    private String format(Timestamp value) { return value.toLocalDateTime().atOffset(ZoneOffset.ofHours(8)).toString(); }
+    private String format(Timestamp value) { return value.toInstant().atOffset(ZoneOffset.ofHours(8)).toString(); }
+    private String formatLocal(java.time.LocalDateTime value) { return value.atOffset(ZoneOffset.ofHours(8)).toString(); }
 }

@@ -33,6 +33,7 @@ class LeaveDatabaseIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired SpringProcessEngineConfiguration engine;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired com.oa.modules.organization.application.ApproverDirectory approvers;
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
     @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
 
@@ -48,6 +49,8 @@ class LeaveDatabaseIT {
 
     @Test void createsAndRollsBackBothBusinessAndProcess() {
         assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("oa_auth_test");
+        if ("1".equals(System.getenv("OA_LEAVE_IT_EXPECT_UTC"))) assertThat(java.time.ZoneId.systemDefault().getRules().getOffset(java.time.Instant.now())).isEqualTo(java.time.ZoneOffset.UTC);
+        assertThat(jdbc.queryForObject("SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())", Integer.class)).isEqualTo(480);
         assertThat(engine.getTransactionManager()).isSameAs(transactions);
         javax.sql.DataSource source = engine.getDataSource();
         if (source instanceof org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy proxy) source = proxy.getTargetDataSource();
@@ -75,9 +78,12 @@ class LeaveDatabaseIT {
             var one = service.submit(3, new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(71), "route fixture", UUID.randomUUID().toString()));
             var two = service.submit(3, new LeaveSubmissionService.Request("ANNUAL", start.plusDays(4), start.plusDays(7), "route fixture", UUID.randomUUID().toString()));
             var lead = service.submit(2, new LeaveSubmissionService.Request("SICK", start, start.plusHours(72), "route fixture", UUID.randomUUID().toString()));
+            var headOffice = service.submit(5, new LeaveSubmissionService.Request("SICK", start, start.plusHours(72), "route fixture", UUID.randomUUID().toString()));
+            assertThat(approvers.resolveLeaveApprovers(5,72)).extracting(person -> person.employeeNo()).containsExactly("E001");
             String oneId = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(one.applicationId()));
             String twoId = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(two.applicationId()));
             String leadId = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(lead.applicationId()));
+            String headOfficeId = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(headOffice.applicationId()));
             tasks.complete(tasks.createTaskQuery().processInstanceId(oneId).singleResult().getId());
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(oneId).count()).isZero();
             tasks.complete(tasks.createTaskQuery().processInstanceId(twoId).singleResult().getId());
@@ -85,6 +91,9 @@ class LeaveDatabaseIT {
             assertThat(tasks.createTaskQuery().processInstanceId(leadId).taskAssignee("E001").count()).isEqualTo(1);
             tasks.complete(tasks.createTaskQuery().processInstanceId(leadId).singleResult().getId());
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(leadId).count()).isZero();
+            assertThat(tasks.createTaskQuery().processInstanceId(headOfficeId).taskAssignee("E001").count()).isEqualTo(1);
+            tasks.complete(tasks.createTaskQuery().processInstanceId(headOfficeId).singleResult().getId());
+            assertThat(runtime.createProcessInstanceQuery().processInstanceId(headOfficeId).count()).isZero();
             status.setRollbackOnly();
         });
     }
@@ -135,6 +144,8 @@ class LeaveDatabaseIT {
         var first = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications")
                 .header("Authorization", "Bearer " + employee).contentType("application/json").content(body)).andReturn().getResponse();
         assertThat(first.getStatus()).isEqualTo(200);
+        var submittedAt = OffsetDateTime.parse(json.readTree(first.getContentAsString()).path("data").path("submittedAt").asText()).toInstant();
+        assertThat(java.time.Duration.between(submittedAt, java.time.Instant.now()).abs()).isLessThan(java.time.Duration.ofMinutes(2));
         String applicationId = json.readTree(first.getContentAsString()).path("data").path("applicationId").asText();
         assertThat(applicationId).isNotBlank();
         var retry = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications")
@@ -161,6 +172,11 @@ class LeaveDatabaseIT {
         assertThat(todo.getStatus()).isEqualTo(200);
         var records = json.readTree(todo.getContentAsString()).path("data").path("records");
         assertThat(records.toString()).contains(applicationId);
+        var target = java.util.stream.StreamSupport.stream(records.spliterator(), false)
+                .filter(record -> applicationId.equals(record.path("applicationId").asText())).findFirst().orElseThrow();
+        var taskCreated = OffsetDateTime.parse(target.path("taskCreatedAt").asText()).toInstant();
+        assertThat(java.time.Duration.between(taskCreated, java.time.Instant.now()).abs()).isLessThan(java.time.Duration.ofMinutes(2));
+        assertThat(OffsetDateTime.parse(target.path("startTime").asText())).isEqualTo(start);
         var other = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/approval-tasks")
                 .param("scope", "todo").header("Authorization", "Bearer " + employee)).andReturn().getResponse();
         assertThat(other.getStatus()).isEqualTo(403);
@@ -208,5 +224,23 @@ class LeaveDatabaseIT {
                 .content(json.writeValueAsBytes(java.util.Map.of("loginName", name, "password", password)))).andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
         return json.readTree(response.getContentAsString()).path("data").path("accessToken").asText();
+    }
+
+    @Test void authenticationRefreshWorksWithBeijingDatabaseSession() throws Exception {
+        String password = System.getenv("OA_LEAVE_IT_EMP_PASSWORD");
+        if (password == null) throw new IllegalStateException("Isolated fixture password missing");
+        var login = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/login")
+                .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1").contentType("application/json")
+                .content(json.writeValueAsBytes(java.util.Map.of("loginName", "demo.engineer", "password", password)))).andReturn().getResponse();
+        assertThat(login.getStatus()).isEqualTo(200);
+        var cookie = login.getCookie("oa_refresh");
+        assertThat(cookie).isNotNull();
+        var refresh = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
+                .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1").cookie(cookie)).andReturn().getResponse();
+        assertThat(refresh.getStatus()).isEqualTo(200);
+        var renewed = refresh.getCookie("oa_refresh");
+        assertThat(renewed).isNotNull();
+        assertThat(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/logout")
+                .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1").cookie(renewed)).andReturn().getResponse().getStatus()).isEqualTo(200);
     }
 }

@@ -6,6 +6,18 @@
 
 所有接口需要 Bearer；提交和预览需要 `leave.submit`，待办需要 `leave.decide` 且任务实际分配给当前员工。统一响应为 `code`、`message`、`data`、`traceId`；请假相关 BIGINT 和任务 ID 以字符串返回。请求时间为带 `+08:00` 的 ISO 8601 整点，时长为自然小时；部署需确保 JVM、JDBC 和数据库会话时间配置一致并校验北京时间。`requestId` 是规范小写 UUID，同一申请重试复用，表单变化或重新申请应使用新 UUID。
 
+总部普通员工的部门负责人和总部负责人为同一人时，按员工身份去重，只产生一个预计节点和一个实际任务。负责人无效时拒绝，不回退到上级。`leave` Profile 将 MySQL Connector/J 连接时区及会话固定为 `+08:00`；请假时间以 `DATETIME` 的北京时间读取，任务创建时间按实际瞬时转换为 `+08:00`。
+
+## 自动化验证
+
+在 `backend` 下运行 `mvn -B -ntp verify`；默认包含常规单测与按条件启用的认证数据库 `*Test`，未设置 `OA_AUTH_IT=1` 时认证数据库测试会跳过。默认命令不包含 `LeaveDatabaseIT` 和 `FlowableSandboxIT`。审批人单测可单独运行 `mvn -B -ntp '-Dtest=LeaveApproverDirectoryTest' test`。
+
+显式运行 `LeaveDatabaseIT` 需要进程环境变量 `OA_LEAVE_IT=1`、`OA_AUTH_IT_USERNAME`、`OA_AUTH_IT_PASSWORD`、`OA_LEAVE_IT_EMP_PASSWORD`、`OA_LEAVE_IT_MANAGER_PASSWORD`、`OA_LEAVE_IT_DIRECTOR_PASSWORD`；最后三个分别对应隔离库中的 E003、E002、E001。只写变量名，不要把值写进脚本或日志。确认隔离库和数据归属后运行 `mvn -B -ntp '-Dtest=LeaveDatabaseIT' test`；模拟 UTC JVM 可额外设置 `OA_LEAVE_IT_EXPECT_UTC=1` 并传入 `-Duser.timezone=UTC`。测试会初始化缺少的 Flowable 表并保留部分 fixture 和会话，不删除已有数据。
+
+该测试的提交与并发场景会产生持久 fixture；随机未来时间并不能保证永不与其他测试或人工数据冲突。建议后续使用专门获授权的独立测试库与唯一测试运行标记；清理只能针对确认归属的测试数据制定方案并经授权，不能清空或删除现有共享数据。当前测试代码固定 `oa_auth_test`，尚不支持每次自动切换新库。
+
+2026-11-06 在基线提交 `3a39fc621a8f36f3f70a4679111322c8df064b15` 加本批变更上验证：`mvn -B -ntp verify` 共 26 项，20 通过、6 项认证数据库测试未启用而跳过；`LeaveApproverDirectoryTest` 显式运行 2 项通过；`LeaveDatabaseIT` 显式运行 6 项通过、0 跳过，使用 `oa_auth_test`。UTC JVM 测试确认会话偏移 +08:00、申请时段往返、提交时间、任务创建时间及认证刷新。默认 verify 不运行这 6 项请假集成测试。
+
 下面是隔离库真实 HTTP 测试（2026-11-06）的记录；ID、时间和 traceId 每次不同。预览的结果不是实际任务分配保证。
 
 ```http

@@ -53,7 +53,7 @@ public class LeaveSubmissionService {
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
         jdbc.queryForObject("SELECT id FROM org_employee WHERE id=? FOR UPDATE", Long.class, employeeId);
         var previous = jdbc.query("SELECT id, request_fingerprint, created_at FROM oa_leave_application WHERE applicant_id=? AND request_id=?", (rs, n) ->
-                Map.of("id", rs.getLong(1), "fingerprint", rs.getBytes(2), "created", rs.getTimestamp(3).toLocalDateTime()), employeeId, request.requestId());
+                Map.of("id", rs.getLong(1), "fingerprint", rs.getBytes(2), "created", rs.getObject(3, java.time.LocalDateTime.class)), employeeId, request.requestId());
         if (!previous.isEmpty()) {
             var row = previous.getFirst();
             if (!MessageDigest.isEqual((byte[]) row.get("fingerprint"), fingerprint)) throw new LeaveException(409, "IDEMPOTENCY_KEY_REUSED", "请求标识已用于其他申请", Map.of());
