@@ -1,0 +1,37 @@
+# 认证运行与安全复查
+
+## 本地启动
+
+仅使用已准备好的隔离测试库 `oa_auth_test`。确认组织数据和 `05_auth_session.sql`、`06_auth_refresh_retry.sql` 已迁移，勿盲目重复执行；应用不会自动初始化 SQL。前端以 `http://localhost:5173` 提供页面，通过 Vite 代理 `/api` 到 `http://127.0.0.1:8080`，需核对实际代理端口。浏览器实际 Origin 必须与 `OA_AUTH_WEB_ORIGIN` 完全一致，包括主机名及端口；`localhost` 与 `127.0.0.1` 不同。
+
+在 `backend` 运行 `mvn verify`，然后在同一 PowerShell 会话中：
+
+```powershell
+$env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/oa_auth_test'
+$env:DB_USERNAME = Read-Host 'Local test MySQL username'
+$env:DB_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Local test MySQL password' -AsSecureString)).Password
+$env:AUTH_JWT_SECRET = [Net.NetworkCredential]::new('', (Read-Host 'Base64 signing key' -AsSecureString)).Password
+$env:OA_AUTH_WEB_ORIGIN = 'http://localhost:5173'
+$env:OA_AUTH_COOKIE_SECURE = 'false'
+java -jar .\target\oa-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
+```
+
+签名密钥须为至少 32 个随机字节的 Base64 编码，保存在受保护的位置；多实例需一致。重启沿用密钥可保持已有令牌的签名有效；更换密钥将使旧 Access Token 失效，也可能使刷新凭证的重试派生失效，用户可能需重新登录。正式环境应使用 HTTPS、Secure Cookie 和同源反向代理；本机 HTTP 才能关闭 Secure。生产密钥轮换和会话撤销流程须上线前另行确定。
+
+## 浏览器验收
+
+使用隔离测试账号登录，检查本人信息；刷新页面验证恢复登录，退出后确认受保护页面不可访问。普通员工访问管理员员工列表应被拒绝，管理员应可访问。错误密码返回 401；来源或专用请求头不匹配返回 403；服务异常应为 500。前端 Access Token 仅保存内存，登录、刷新及退出携带 `X-OA-CSRF: 1`。不要将凭据写入日志或截图。
+
+## 刷新机制与风险
+
+刷新后，旧凭证在 15 秒内可重试获得相同的新凭证，帮助处理响应丢失和并发；旧凭证泄露时攻击者在窗口内也可重放。窗口后旧凭证无效，若客户端没有收到新 Cookie，需要重新登录。退出撤销当前设备会话，不影响其他设备；前端仍需协调跨标签页刷新。建议目前保留既定机制，待负责人确认风险后再决定是否调整。
+
+目前代码未发现登录失败限速、锁定或告警实现。上线前应评估网关或应用限速及审计，并考虑误锁定、代理地址、多实例一致性；本次不引入新基础设施。
+
+## 独立审查重点
+
+请 DSH 审查响应丢失及并发刷新、旧凭证重放、退出竞态和跨标签页同步；核对前端 Origin、代理及 Cookie 配置，检查敏感值未落入浏览器持久存储或日志。确认 401、403、500 不被统一当作密码错误。
+
+## 2026-11-06 隔离库验证
+
+只读核实连接到本机 `oa_auth_test`，会话表和必要字段存在；使用隔离账号执行 `mvn -B -ntp verify`，共 19 项、通过 19、失败 0、跳过 0，其中 HTTP 数据库测试 4 项、会话映射数据库测试 1 项。实际覆盖登录、刷新后的旧凭证重试、两次并发刷新、刷新与退出竞争、多设备单独退出，以及会话轮换、窗口过期和撤销；窗口过期通过测试事务内修改测试会话时间验证。测试运行在 JDK 25，不代表重新进行 JDK 21 验收。偶发登录 401 未复现，根因仍未定位；当前结果不能排除偶发环境问题。未执行浏览器验收或 DSH 独立审查。

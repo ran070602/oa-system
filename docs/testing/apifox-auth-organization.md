@@ -1,6 +1,6 @@
 # Apifox 验证登录与 15 人组织
 
-> 本文保留旧版 JWT 联调记录，其中 1800 秒和直接请求登录的步骤已过期。当前认证接口、Cookie、CSRF 请求头及隔离库迁移要求以 `docs/api/auth-organization-v1.md` 为准。不要按本文操作修改 oa_demo。
+> 本文下方保留历史记录，**所有操作步骤均已过期，不可执行**。当前启动和浏览器验收步骤见 `docs/testing/auth-runtime-review.md`；接口以 `docs/api/auth-organization-v1.md` 为准。不要按本文操作修改 oa_demo。
 
 本机以 local Profile 启动，数据库指向 oa_demo。需要 DB_URL、DB_USERNAME、DB_PASSWORD 和 AUTH_JWT_SECRET 四个环境变量。JWT 密钥须为至少 32 随机字节的 Base64 编码，账号密码从本机 DPAPI 文件读取。凭据不要保存到 Apifox 云端示例。
 
