@@ -11,8 +11,31 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
-    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
-            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+    @ExceptionHandler(com.oa.modules.leave.application.LeaveException.class)
+    ResponseEntity<ApiResponse<java.util.Map<String, java.util.Map<String, String>>>> leaveFailure(com.oa.modules.leave.application.LeaveException failure) {
+        return ResponseEntity.status(failure.status()).body(new ApiResponse<>(failure.code(), failure.getMessage(),
+                java.util.Map.of("fieldErrors", failure.fields()), org.slf4j.MDC.get("traceId")));
+    }
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    ResponseEntity<?> unreadable(org.springframework.http.converter.HttpMessageNotReadableException failure,
+                                 jakarta.servlet.http.HttpServletRequest request) {
+        if (request.getRequestURI().startsWith(request.getContextPath() + "/api/v1/leave-applications")) {
+            String field = "request";
+            Throwable cause = failure.getMostSpecificCause();
+            if (cause instanceof com.fasterxml.jackson.databind.JsonMappingException mapping && !mapping.getPath().isEmpty()) {
+                String name = mapping.getPath().getFirst().getFieldName();
+                if (name != null) field = name;
+            } else if (failure.getCause() instanceof com.fasterxml.jackson.databind.JsonMappingException mapping && !mapping.getPath().isEmpty()) {
+                String name = mapping.getPath().getFirst().getFieldName();
+                if (name != null) field = name;
+            }
+            return ResponseEntity.badRequest().body(new ApiResponse<>("INVALID_ARGUMENT", "请求参数无效",
+                    java.util.Map.of("fieldErrors", java.util.Map.of(field, "请检查字段格式")), org.slf4j.MDC.get("traceId")));
+        }
+        return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));
+    }
+
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             jakarta.validation.ConstraintViolationException.class})
     ResponseEntity<ApiResponse<Void>> invalidInput() {
         return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));

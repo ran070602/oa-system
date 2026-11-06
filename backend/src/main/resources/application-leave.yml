@@ -1,0 +1,18 @@
+spring:
+  jackson:
+    deserialization:
+      adjust-dates-to-context-time-zone: false
+  datasource:
+    hikari:
+      data-source-properties:
+        nullDatabaseMeansCurrent: "true"
+flowable:
+  database-schema-update: "false"
+  async-executor-activate: false
+  async-history-executor-activate: false
+  history-level: audit
+  process-definition-location-prefix: classpath:/leave-processes/
+  idm:
+    enabled: false
+  eventregistry:
+    enabled: false
