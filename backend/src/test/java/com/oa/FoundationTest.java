@@ -93,6 +93,18 @@ class FoundationTest {
         mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
     }
+    @Test void expiredBearerDoesNotBlockLogout() throws Exception {
+        var now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("oa-system").subject("3").issuedAt(now.minusSeconds(3600))
+                .expiresAt(now.minusSeconds(1800)).build();
+        var header = org.springframework.security.oauth2.jwt.JwsHeader
+                .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        var token = jwtEncoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header, claims)).getTokenValue();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/logout")
+                .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1")
+                .header("Authorization", "Bearer " + token)).andExpect(status().isOk());
+    }
     @Test void apiContractIsAvailable() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post").exists());

@@ -29,6 +29,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -85,6 +86,7 @@ public class SecurityConfig {
                 }
             }
         };
+        var bearerResolver = new DefaultBearerTokenResolver();
         return http.csrf(csrf -> csrf.disable())
                 .addFilterBefore(boundaryFilter, SecurityContextHolderFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -92,7 +94,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/info", "/actuator/health").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.decoder(decoder)
+                .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(request ->
+                        "POST".equals(request.getMethod()) && authPaths.contains(request.getRequestURI())
+                                ? null : bearerResolver.resolve(request)).jwt(jwt -> jwt.decoder(decoder)
                         .jwtAuthenticationConverter(token -> {
                             long userId;
                             try { userId = Long.parseLong(token.getSubject()); }

@@ -21,6 +21,8 @@ class AuthHttpDatabaseTest {
     private static final String ORIGIN = "http://localhost:5173";
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+    @Autowired org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry properties) {
@@ -31,10 +33,40 @@ class AuthHttpDatabaseTest {
         properties.add("oa.auth.web-origin", () -> ORIGIN);
     }
 
+    @Test void expiredBearerDoesNotPreventServerSessionRevocation() throws Exception {
+        String password = System.getenv("OA_AUTH_IT_EMP_PASSWORD");
+        var response = mvc.perform(post("/api/v1/auth/login").header("Origin", ORIGIN).header("X-OA-CSRF", "1")
+                .contentType("application/json").content(json.writeValueAsBytes(
+                        java.util.Map.of("loginName", "demo.engineer", "password", password))))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var cookie = response.getCookie("oa_refresh");
+        assertThat(cookie).isNotNull();
+        String sessionId = cookie.getValue().substring(0, 36);
+        String access = json.readTree(response.getContentAsString()).path("data").path("accessToken").asText();
+        var now = java.time.Instant.now();
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("oa-system").subject("3").issuedAt(now.minusSeconds(3600))
+                .expiresAt(now.minusSeconds(1800)).build();
+        var header = org.springframework.security.oauth2.jwt.JwsHeader
+                .with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build();
+        String expired = jwtEncoder.encode(org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(header, claims)).getTokenValue();
+        try {
+            mvc.perform(post("/api/v1/auth/logout").header("Origin", ORIGIN).header("X-OA-CSRF", "1")
+                    .header("Authorization", "Bearer " + expired).cookie(cookie)).andExpect(status().isOk());
+            assertThat(jdbc.queryForObject("SELECT revoked_at IS NOT NULL FROM sys_auth_session WHERE id = ?", Boolean.class, sessionId)).isTrue();
+            mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + access)).andExpect(status().isUnauthorized());
+            mvc.perform(post("/api/v1/auth/refresh").header("Origin", ORIGIN).header("X-OA-CSRF", "1")
+                    .cookie(cookie)).andExpect(status().isUnauthorized());
+        } finally {
+            mvc.perform(post("/api/v1/auth/logout").header("Origin", ORIGIN).header("X-OA-CSRF", "1").cookie(cookie));
+        }
+    }
+
     @Test void loginRefreshAndLogoutInvalidateOldAccessTokens() throws Exception {
         String password = System.getenv("OA_AUTH_IT_EMP_PASSWORD");
         if (password == null) throw new IllegalStateException("Isolated demo account credential required");
         var login = mvc.perform(post("/api/v1/auth/login").header("Origin", ORIGIN).header("X-OA-CSRF", "1")
+                        .header("Authorization", "Bearer invalid")
                         .contentType("application/json").content(json.writeValueAsBytes(
                                 java.util.Map.of("loginName", "demo.engineer", "password", password))))
                 .andExpect(status().isOk()).andReturn().getResponse();
@@ -45,6 +77,7 @@ class AuthHttpDatabaseTest {
         mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + access))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.employeeNo").value("E003"));
         var refresh = mvc.perform(post("/api/v1/auth/refresh").header("Origin", ORIGIN).header("X-OA-CSRF", "1")
+                        .header("Authorization", "Bearer invalid")
                         .cookie(firstCookie)).andExpect(status().isOk()).andReturn().getResponse();
         var secondCookie = refresh.getCookie("oa_refresh");
         assertThat(secondCookie).isNotNull();
