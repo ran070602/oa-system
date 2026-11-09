@@ -1,0 +1,127 @@
+import type { Component } from 'vue'
+import {
+  CalendarOutlined,
+  CarOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  LogoutOutlined,
+  MoneyCollectOutlined,
+  WalletOutlined,
+} from '@ant-design/icons-vue'
+
+/**
+ * 「发起申请」入口白名单（唯一来源）。
+ *
+ * `ApplyCenterView.vue`（入口页）与 `ApplyStubView.vue`（空壳页）共用这一份数据，
+ * 避免两处各写一套中文名 / type 映射而对不上。
+ *
+ * 重要：这里列出的 7 项业务**全部尚未开发**（后端接口未提供）。
+ * 入口页只做「展示入口 + 空壳页」，不得伪造表单、提交与审批流程。
+ */
+
+/** 申请类型的英文短横线命名，直接用于路由 `/apply/:type` */
+export type ApplyType =
+  | 'business-trip'
+  | 'travel-expense'
+  | 'expense'
+  | 'leave'
+  | 'overtime'
+  | 'regularization'
+  | 'resignation'
+
+/** 单个申请入口 */
+export interface ApplyEntry {
+  /** 路由参数值 */
+  type: ApplyType
+  /** 业务中文名 */
+  name: string
+  /** 卡片上的一行说明 */
+  description: string
+  /** 入口图标（来自 `@ant-design/icons-vue`） */
+  icon: Component
+  /**
+   * 是否已接入真实接口。
+   * `true` → 卡片不再显示「开发中」，点进去是真实表单；
+   * 未设置 → 仍显示「开发中」，点进去是空壳页。
+   */
+  available?: boolean
+}
+
+/** 业务分组：分组标题 + 该组下的入口 */
+export interface ApplyGroup {
+  /** 分组标识，用作 `v-for` 的 key */
+  key: string
+  /** 分组标题 */
+  title: string
+  entries: ApplyEntry[]
+}
+
+/** 按业务分组呈现的入口清单 */
+export const applyGroups: ApplyGroup[] = [
+  {
+    key: 'travel',
+    title: '差旅类',
+    entries: [
+      { type: 'business-trip', name: '出差', description: '出差申请与审批', icon: CarOutlined },
+      {
+        type: 'travel-expense',
+        name: '差旅报销',
+        description: '差旅费用报销申请',
+        icon: WalletOutlined,
+      },
+    ],
+  },
+  {
+    key: 'finance',
+    title: '财务类',
+    entries: [
+      {
+        type: 'expense',
+        name: '费用报销',
+        description: '日常费用报销申请',
+        icon: MoneyCollectOutlined,
+      },
+    ],
+  },
+  {
+    key: 'hr',
+    title: '人事类',
+    entries: [
+      {
+        type: 'leave',
+        name: '请假',
+        description: '请假申请与审批',
+        icon: CalendarOutlined,
+        // 请假是 V1 第一个接入真实接口的类型（表单 + 我的申请 + 待我处理）
+        available: true,
+      },
+      { type: 'overtime', name: '加班', description: '加班申请与审批', icon: ClockCircleOutlined },
+      {
+        type: 'regularization',
+        name: '转正',
+        description: '试用期转正申请',
+        icon: CheckCircleOutlined,
+      },
+      { type: 'resignation', name: '离职', description: '离职申请与办理', icon: LogoutOutlined },
+    ],
+  },
+]
+
+/** 全部入口的扁平清单，供按 `type` 查表使用 */
+export const applyEntries: ApplyEntry[] = applyGroups.flatMap((group) => group.entries)
+
+/** 白名单以外的类型统一显示这个名称，不要猜一个业务名出来 */
+export const APPLY_UNKNOWN_NAME = '未知申请类型'
+
+/**
+ * 按路由参数查业务。
+ *
+ * 参数类型放宽到 `string | string[] | null | undefined`，是为了直接接收
+ * `route.params.type`（vue-router 的 params 值可能是数组）。
+ * 不在白名单中时返回 `undefined`，由调用方展示「未知申请类型」，不抛错。
+ */
+export function findApplyType(type: string | string[] | null | undefined): ApplyEntry | undefined {
+  const key = Array.isArray(type) ? type[0] : type
+  if (!key) return undefined
+  return applyEntries.find((entry) => entry.type === key)
+}
