@@ -19,6 +19,17 @@ export async function mockMe(token: string): Promise<CurrentUser> {
   return structuredClone(user)
 }
 
+// 浏览器 Mock 无法创建 HttpOnly Cookie。刷新页面后的恢复流程按“没有会话”处理，
+// 正式恢复能力由真实后端的 Refresh Cookie 验证。
+export async function mockRefresh(): Promise<LoginResult> {
+  await delay()
+  throw new ApiError('演示登录已失效', 401, 'UNAUTHENTICATED')
+}
+
+export async function mockLogout(): Promise<void> {
+  await delay()
+}
+
 function delay() {
   return new Promise((resolve) => setTimeout(resolve, 120))
 }

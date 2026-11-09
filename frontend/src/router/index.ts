@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+﻿import { createRouter, createWebHistory } from 'vue-router'
 import type { Pinia } from 'pinia'
 import { useAuthStore } from '../stores/auth'
 import { resolveRouteAccess } from './access'
@@ -11,15 +11,24 @@ export function createAppRouter(pinia: Pinia) {
     routes: [
       { path: '/', redirect: '/dashboard' },
       { path: '/login', name: 'login', component: LoginView, meta: { title: '员工登录' } },
+      { path: '/auth/recovery', name: 'auth-recovery', component: () => import('../views/auth/AuthRecoveryView.vue'), meta: { title: '恢复登录状态' } },
       {
         path: '/', component: AppLayout, meta: { requiresAuth: true }, children: [
           { path: 'dashboard', name: 'dashboard', component: () => import('../views/dashboard/DashboardView.vue'), meta: { title: '工作台', requiresAuth: true } },
-          { path: 'approvals/mine', component: () => import('../views/approval/ApprovalPlaceholderView.vue'), meta: { title: '我的申请', requiresAuth: true } },
-          { path: 'approvals/todo', component: () => import('../views/approval/ApprovalPlaceholderView.vue'), meta: { title: '我的待办', requiresAuth: true } },
-          { path: 'approvals/done', component: () => import('../views/approval/ApprovalPlaceholderView.vue'), meta: { title: '我的已办', requiresAuth: true } },
+          // 审批中心三个工作台是**真实路由**，页面内用页签切换，共用同一个列表/详情组件
+          { path: 'approvals/todo', name: 'approval-todo', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '待我审批', requiresAuth: true } },
+          { path: 'approvals/mine', name: 'approval-mine', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '我的申请', requiresAuth: true } },
+          { path: 'approvals/done', name: 'approval-done', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '我已审批', requiresAuth: true } },
+          // 发起申请：入口页 + 按业务类型分开的空壳页（未开发的业务只给入口与说明，不伪造功能）
+          { path: 'apply', name: 'apply', component: () => import('../views/apply/ApplyCenterView.vue'), meta: { title: '发起申请', requiresAuth: true } },
+          // 请假是 V1 第一个接入真实接口的申请类型，走独立页面；其余类型仍走空壳页。
+          // 静态段声明在 `apply/:type` 之前，语义更清楚（vue-router 也会优先匹配静态段）。
+          { path: 'apply/leave', name: 'apply-leave', component: () => import('../views/apply/LeaveApplyView.vue'), meta: { title: '请假申请', requiresAuth: true } },
+          { path: 'apply/:type', name: 'apply-type', component: () => import('../views/apply/ApplyStubView.vue'), meta: { title: '发起申请', requiresAuth: true } },
+          { path: 'contacts', name: 'contacts', component: () => import('../views/contacts/ContactsView.vue'), meta: { title: '组织通讯录', requiresAuth: true } },
           { path: 'organization/departments', component: () => import('../views/organization/DepartmentView.vue'), meta: { title: '部门管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
           { path: 'organization/employees', component: () => import('../views/organization/EmployeeView.vue'), meta: { title: '员工管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
-          { path: 'profile', component: () => import('../views/profile/ProfileView.vue'), meta: { title: '个人中心', requiresAuth: true } },
+          { path: 'profile', name: 'profile', component: () => import('../views/profile/ProfileView.vue'), meta: { title: '个人中心', requiresAuth: true } },
         ],
       },
       { path: '/403', component: () => import('../views/error/ForbiddenView.vue'), meta: { title: '无权访问' } },
@@ -27,8 +36,17 @@ export function createAppRouter(pinia: Pinia) {
     ],
   })
 
-  router.beforeEach((to) => {
+  router.beforeEach(async (to) => {
     const auth = useAuthStore(pinia)
+    const restoreResult = await auth.ensureInitialized()
+    if (restoreResult === 'error' && to.name !== 'auth-recovery') {
+      return { name: 'auth-recovery', query: { redirect: to.fullPath } }
+    }
+    if (to.name === 'auth-recovery') {
+      if (restoreResult === 'authenticated') return redirectTarget(to.query.redirect)
+      if (restoreResult === 'anonymous') return { name: 'login', query: { redirect: to.query.redirect } }
+      return
+    }
     if (to.name === 'login' && auth.isAuthenticated) return '/dashboard'
     const decision = resolveRouteAccess(to.meta, auth.isAuthenticated, auth.currentUser?.roles ?? [])
     if (decision === 'login') return { path: '/login', query: { redirect: to.fullPath } }
@@ -39,4 +57,8 @@ export function createAppRouter(pinia: Pinia) {
     document.title = `${String(to.meta.title ?? '协同办公')} · 协同办公`
   })
   return router
+}
+
+function redirectTarget(value: unknown) {
+  return typeof value === 'string' && value.startsWith('/') ? value : '/dashboard'
 }
