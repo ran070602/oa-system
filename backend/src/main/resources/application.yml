@@ -11,13 +11,6 @@ spring:
     init:
       mode: never
 server:
-  servlet:
-    session:
-      tracking-modes: cookie
-      timeout: 30m
-      cookie:
-        http-only: true
-        same-site: strict
   address: 127.0.0.1
 flowable:
   database-schema-update: "false"

@@ -1,5 +1,6 @@
 # PowerShell 7, JDK 21+, Maven and mysql.exe. Run with -Initialize only for a fresh local sandbox.
 param([switch]$Initialize)
+throw 'Historical Session demo is disabled. Use the JWT local startup instructions in docs/testing/auth-runtime-review.md.'
 $ErrorActionPreference = 'Stop'
 $backend = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $database = Join-Path (Split-Path $backend) 'database'
