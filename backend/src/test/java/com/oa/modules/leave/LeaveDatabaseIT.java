@@ -250,4 +250,108 @@ class LeaveDatabaseIT {
         assertThat(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/logout")
                 .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1").cookie(renewed)).andReturn().getResponse().getStatus()).isEqualTo(200);
     }
+
+    @Test void secondLevelWithdrawAndDetailPermissions() throws Exception {
+        String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
+        String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
+        String director = login("demo.director", System.getenv("OA_LEAVE_IT_DIRECTOR_PASSWORD"));
+        String outsider = login("demo.e005", System.getenv("OA_LEAVE_IT_HQ_PASSWORD"));
+        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(28000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
+        String id = submitForTest(employee, start, 72);
+        String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(id));
+        String task = tasks.createTaskQuery().processInstanceId(process).taskAssignee("E002").singleResult().getId();
+        assertThat(postDecision(director, task, "APPROVE", null)).isEqualTo(403);
+        assertThat(tasks.createTaskQuery().taskId(task).count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isZero();
+        assertThat(postDecision(manager, task, "APPROVE", null)).isEqualTo(200);
+        assertThat(postDecision(manager, task, "APPROVE", null)).isEqualTo(409);
+        assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isEqualTo(1);
+        assertThat(getDetail(outsider,id).getStatus()).isEqualTo(403);
+        var managerDetail = getDetail(manager,id);
+        assertThat(managerDetail.getStatus()).isEqualTo(200);
+        assertThat(json.readTree(managerDetail.getContentAsString()).path("data").path("currentTask").isNull()).isTrue();
+        assertThat(getDetail(director,id).getStatus()).isEqualTo(200);
+        var withdrawn = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/"+id+"/withdraw").header("Authorization","Bearer "+employee)).andReturn().getResponse();
+        assertThat(withdrawn.getStatus()).isEqualTo(200);
+        assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
+        var detail = getDetail(employee,id);
+        assertThat(detail.getStatus()).isEqualTo(200);
+        var data = json.readTree(detail.getContentAsString()).path("data");
+        assertThat(data.path("application").path("status").asText()).isEqualTo("WITHDRAWN");
+        assertThat(data.path("history").size()).isEqualTo(3);
+        var done = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/approval-tasks").param("scope","done").param("size","100").header("Authorization","Bearer "+manager)).andReturn().getResponse();
+        assertThat(done.getStatus()).isEqualTo(200);
+        assertThat(done.getContentAsString()).contains("\"applicationId\":\""+id+"\"");
+    }
+
+    @Test void rejectionRequiresOpinionAndReleasesInterval() throws Exception {
+        String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
+        String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
+        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(32000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
+        String id = submitForTest(employee,start,1);
+        String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(id));
+        String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
+        assertThat(postDecision(manager,task,"REJECT","　 ")).isEqualTo(400);
+        assertThat(postDecision(manager,task,"REJECT","😀".repeat(501))).isEqualTo(400);
+        assertThat(postDecision(manager,task,"REJECT","意见")).isEqualTo(200);
+        assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
+        var detail = getDetail(employee,id);
+        assertThat(detail.getStatus()).isEqualTo(200);
+        assertThat(json.readTree(detail.getContentAsString()).path("data").path("application").path("status").asText()).isEqualTo("REJECTED");
+        assertThat(submitForTest(employee,start,1)).isNotEqualTo(id);
+    }
+
+    @Test void competingFinalApprovalAndWithdrawalHaveOneWinner() throws Exception {
+        String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
+        String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
+        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(36000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
+        String id = submitForTest(employee,start,1);
+        String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(id));
+        String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
+        var ready = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var approve = pool.submit(() -> { ready.await(); return postDecision(manager,task,"APPROVE",null); });
+            var withdraw = pool.submit(() -> { ready.await(); return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/"+id+"/withdraw").header("Authorization","Bearer "+employee)).andReturn().getResponse().getStatus(); });
+            ready.countDown();
+            assertThat(List.of(approve.get(),withdraw.get())).containsExactlyInAnyOrder(200,409);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isEqualTo(1);
+            assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
+            assertThat(json.readTree(getDetail(employee,id).getContentAsString()).path("data").path("application").path("status").asText()).isIn("APPROVED","WITHDRAWN");
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test void actionHttpEntryRollsBackEventAndEngineTogether() throws Exception {
+        String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
+        String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
+        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(40000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
+        String id = submitForTest(employee,start,72);
+        String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(id));
+        String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
+        assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            try { assertThat(postDecision(manager,task,"APPROVE","reviewed")).isEqualTo(200); }
+            catch (Exception e) { throw new IllegalStateException(e); }
+            assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isEqualTo(1);
+            throw new IllegalStateException("action-rollback-probe");
+        })).hasMessage("action-rollback-probe");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isZero();
+        assertThat(tasks.createTaskQuery().taskId(task).taskAssignee("E002").count()).isEqualTo(1);
+        assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isZero();
+    }
+
+    private String submitForTest(String token, OffsetDateTime start, int hours) throws Exception {
+        var body = java.util.Map.of("leaveType","PERSONAL","startTime",start.toString(),"endTime",start.plusHours(hours).toString(),"reason","action fixture","requestId",UUID.randomUUID().toString());
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications").header("Authorization","Bearer "+token).contentType("application/json").content(json.writeValueAsBytes(body))).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        return json.readTree(response.getContentAsString()).path("data").path("applicationId").asText();
+    }
+
+    private int postDecision(String token, String task, String action, String comment) throws Exception {
+        var body = new java.util.HashMap<String,Object>(); body.put("action",action); if(comment != null) body.put("comment",comment);
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/approval-tasks/"+task+"/complete").header("Authorization","Bearer "+token).contentType("application/json").content(json.writeValueAsBytes(body))).andReturn().getResponse().getStatus();
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse getDetail(String token, String id) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/leave-applications/"+id).header("Authorization","Bearer "+token)).andReturn().getResponse();
+    }
 }

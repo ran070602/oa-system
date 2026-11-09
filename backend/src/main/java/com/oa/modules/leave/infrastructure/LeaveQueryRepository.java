@@ -31,6 +31,11 @@ public class LeaveQueryRepository {
         return query(" WHERE t.ASSIGNEE_=? ", employeeNo, page, size, true);
     }
 
+    public Summary byId(long id) {
+        var rows = query(" WHERE a.id=? AND (t.ID_ IS NOT NULL OR v.TEXT_ IN ('APPROVED','REJECTED','WITHDRAWN')) ", id, 1, 1, false).records();
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
     private PageResult<Summary> query(String where, Object identity, long page, int size, boolean todo) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         long total = java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)" + FROM + where, Long.class, identity));

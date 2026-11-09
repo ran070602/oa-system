@@ -45,3 +45,4 @@ backups/
 !database/05_auth_session.sql
 !database/06_auth_refresh_retry.sql
 !database/07_leave_flowable_v1.sql
+!database/08_leave_event.sql
