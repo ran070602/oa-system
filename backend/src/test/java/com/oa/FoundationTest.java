@@ -61,6 +61,9 @@ class FoundationTest {
                 .header("Origin", "https://attacker.example").header("X-OA-CSRF", "1"))
                 .andExpect(status().isForbidden());
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
+                .header("Origin", "http://127.0.0.1:8080").header("X-OA-CSRF", "1"))
+                .andExpect(status().isForbidden());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh")
                 .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1"))
                 .andExpect(status().isUnauthorized());
     }

@@ -33,3 +33,5 @@ try {
 | http://127.0.0.1:8080/doc.html | SpringDoc-Plus 接口文档（仅 local） |
 
 基础配置强制 spring.sql.init.mode=never。默认关闭接口文档，local 开启文档并展示健康组件；SpringDoc-Plus 仅在 local 放行文档路径，不持久化令牌。测试专用资源排除数据源自动配置。业务账号密码、令牌和员工数据不进入配置文件。测试和构建均不执行仓库内 SQL。
+
+使用 SpringDoc-Plus 调试登录时，选择 `/api/v1/auth/login`，在请求头添加 `X-OA-CSRF: 1`，填写测试账号并发送。登录成功后将响应的 `data.accessToken` 填入文档界面的 Bearer 鉴权配置；选择 sessionStorage 才能在应用并刷新后保留。令牌过期后，可用同一浏览器调用 `/api/v1/auth/refresh`（同样带 `X-OA-CSRF: 1`），并将新令牌填入配置。此功能仅允许本地文档来源 `http://127.0.0.1:8080`，使用 HTTP 时须设置上述 `OA_AUTH_COOKIE_SECURE=false`。

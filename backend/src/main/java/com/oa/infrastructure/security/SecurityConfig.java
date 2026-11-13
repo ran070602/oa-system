@@ -71,11 +71,13 @@ public class SecurityConfig {
             throw new IllegalArgumentException("oa.auth.web-origin must be an exact origin");
         }
         var authPaths = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout");
+        boolean localDocumentation = environment.acceptsProfiles(Profiles.of("local"));
         var boundaryFilter = new OncePerRequestFilter() {
             @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                                        FilterChain chain) throws ServletException, IOException {
                 if ("POST".equals(request.getMethod()) && authPaths.contains(request.getRequestURI())
-                        && (!webOrigin.equals(request.getHeader("Origin"))
+                        && (!(webOrigin.equals(request.getHeader("Origin"))
+                            || (localDocumentation && "http://127.0.0.1:8080".equals(request.getHeader("Origin"))))
                             || !"1".equals(request.getHeader("X-OA-CSRF")))) {
                     writeError(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "无权操作");
                     return;
