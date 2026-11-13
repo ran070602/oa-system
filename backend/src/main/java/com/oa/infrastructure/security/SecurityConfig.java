@@ -18,9 +18,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -61,7 +63,7 @@ public class SecurityConfig {
 
     @Bean @Profile("!flowable-test")
     SecurityFilterChain applicationSecurity(HttpSecurity http, JwtDecoder decoder,
-            EmployeeLoginService service, @Value("${oa.auth.web-origin}") String webOrigin) throws Exception {
+            EmployeeLoginService service, Environment environment, @Value("${oa.auth.web-origin}") String webOrigin) throws Exception {
         URI origin = URI.create(webOrigin);
         if (!("https".equals(origin.getScheme()) || "http".equals(origin.getScheme()))
                 || origin.getHost() == null || origin.getUserInfo() != null || origin.getQuery() != null
@@ -91,6 +93,8 @@ public class SecurityConfig {
                 .addFilterBefore(boundaryFilter, SecurityContextHolderFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/doc.html", "/springdoc-plus-ui/**", "/springdoc-plus-gateway/**")
+                        .access((authentication, context) -> new AuthorizationDecision(environment.acceptsProfiles(Profiles.of("local"))))
                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/info", "/actuator/health").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())

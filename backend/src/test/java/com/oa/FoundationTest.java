@@ -50,6 +50,9 @@ class FoundationTest {
     @Test void anonymousIsRejected() throws Exception {
         mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/employees")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/doc.html")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/springdoc-plus-ui/index.html")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/springdoc-plus-gateway/ui-config")).andExpect(status().isUnauthorized());
     }
     @Test void csrfChecksOriginAndCustomHeader() throws Exception {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/auth/refresh"))

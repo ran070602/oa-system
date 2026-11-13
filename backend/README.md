@@ -30,5 +30,6 @@ try {
 | http://127.0.0.1:8080/api/v1/info | 统一成功响应，traceId 与 X-Trace-Id 相同 |
 | http://127.0.0.1:8080/v3/api-docs | OpenAPI JSON 包含服务信息路由 |
 | http://127.0.0.1:8080/swagger-ui/index.html | 交互式接口文档 |
+| http://127.0.0.1:8080/doc.html | SpringDoc-Plus 接口文档（仅 local） |
 
-基础配置强制 spring.sql.init.mode=never。默认关闭接口文档，local 开启文档并展示健康组件；测试专用资源排除数据源自动配置。业务账号密码、令牌和员工数据不进入配置文件。测试和构建均不执行仓库内 SQL。
+基础配置强制 spring.sql.init.mode=never。默认关闭接口文档，local 开启文档并展示健康组件；SpringDoc-Plus 仅在 local 放行文档路径，不持久化令牌。测试专用资源排除数据源自动配置。业务账号密码、令牌和员工数据不进入配置文件。测试和构建均不执行仓库内 SQL。

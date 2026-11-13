@@ -3,6 +3,12 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+springdoc-plus:
+  openapi3:
+    enabled: true
+    auth:
+      default-prefix: Bearer
+      persist: false
 management:
   endpoint:
     health:
