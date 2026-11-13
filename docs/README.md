@@ -13,6 +13,7 @@
 | [前端开发规范](frontend/ant-design-vue.md) | 前端组件、主题与开发约定 |
 | [认证与启动](testing/auth-runtime-review.md) | 本地真实模式、认证环境及运行说明 |
 | [请假接口实现](api/leave-v1-implementation.md) | 当前后端接口、测试与迁移说明 |
+| [出差与差旅报销实现](api/travel-v1-implementation.md) | 出差接口、报销草稿附件、迁移和验证边界 |
 | [测试资料](testing/) | 测试方法、历史验证和操作说明 |
 
 数据库脚本和历史设计说明位于仓库根目录的 [`database/`](../database/README.md)。前后端独立工作区中的文档需经核对和合并后才会出现在本目录；未经核实的历史环境命令不要直接用于当前系统。

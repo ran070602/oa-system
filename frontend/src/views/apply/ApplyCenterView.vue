@@ -9,8 +9,7 @@ const router = useRouter()
 /**
  * 进入对应业务的页面。
  *
- * 注意：这 7 项业务**全部尚未开发**，跳转到的是 `ApplyStubView.vue` 空壳页，
- * 该页只有说明与返回按钮，不提供任何表单与提交能力（任务书要求：不得伪造已完成的业务功能）。
+ * 未接入的业务跳转到空壳页；已接入的业务使用独立页面。
  */
 function openApply(type: ApplyType) {
   void router.push(`/apply/${type}`)
@@ -57,7 +56,7 @@ function openApply(type: ApplyType) {
     </section>
 
     <p class="apply-center__footnote">
-      所有申请业务均未接入后端，点击进入的是空壳页：当前不提供表单填写、提交与审批流转。
+      尚未开放的业务显示“开发中”；差旅报销目前仅支持草稿及附件，审批待开放。
     </p>
   </section>
 </template>

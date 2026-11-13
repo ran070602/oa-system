@@ -333,6 +333,7 @@ function onWithdraw() {
   <div class="oa-approval">
     <OaPageHero title="审批中心" subtitle="处理审批、查询本人申请与历史记录">
       <template #actions>
+        <a-button @click="router.push('/approvals/business-trips')">出差审批</a-button>
         <a-button type="primary" @click="router.push('/apply')">
           + {{ approvalWorkbenchLabels.create }}
         </a-button>

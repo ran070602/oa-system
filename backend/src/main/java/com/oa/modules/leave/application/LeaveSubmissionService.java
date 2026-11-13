@@ -2,6 +2,7 @@ package com.oa.modules.leave.application;
 
 import com.oa.modules.leave.domain.LeaveRules;
 import com.oa.modules.organization.application.ApproverDirectory;
+import com.oa.modules.travel.application.OccupiedPeriods;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -12,7 +13,6 @@ import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.RuntimeService;
-import org.flowable.engine.HistoryService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -25,8 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class LeaveSubmissionService {
     private final JdbcTemplate jdbc;
     private final RuntimeService runtime;
-    private final HistoryService history;
     private final ApproverDirectory approvers;
+    private final OccupiedPeriods periods;
 
     public record Request(String leaveType, @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) OffsetDateTime startTime,
                           @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) OffsetDateTime endTime,
@@ -65,15 +65,7 @@ public class LeaveSubmissionService {
         List<ApproverDirectory.Approver> people;
         try { people = approvers.resolveLeaveApprovers(employeeId, hours); }
         catch (IllegalStateException e) { throw new LeaveException(422, e.getMessage(), "无法确定审批人，请联系管理员", Map.of()); }
-        // Until legacy states have a verified migration, overlapping legacy rows fail closed.
-        var overlaps = jdbc.query("SELECT process_instance_id FROM oa_leave_application WHERE applicant_id=? AND start_at < ? AND end_at > ?", (rs, n) -> rs.getString(1), employeeId, request.endTime().toLocalDateTime(), request.startTime().toLocalDateTime());
-        for (var instance : overlaps) {
-            if (instance == null || runtime.createProcessInstanceQuery().processInstanceId(instance).count() != 0) throw new LeaveException(409, "LEAVE_TIME_OVERLAP", "请假时间重叠", Map.of());
-            var outcome = history.createHistoricVariableInstanceQuery().processInstanceId(instance).variableName("leaveOutcome").singleResult();
-            if (outcome != null && ("REJECTED".equals(outcome.getValue()) || "WITHDRAWN".equals(outcome.getValue()))) continue;
-            // No trustworthy outcome means legacy or incomplete data, so fail closed.
-            throw new LeaveException(409, "LEAVE_TIME_OVERLAP", "请假时间重叠", Map.of());
-        }
+        periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
         var keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var statement = connection.prepareStatement("INSERT INTO oa_leave_application(applicant_id,start_at,end_at,reason,leave_type,request_id,request_fingerprint) VALUES(?,?,?,?,?,?,?)", java.sql.Statement.RETURN_GENERATED_KEYS);

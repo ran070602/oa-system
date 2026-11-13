@@ -124,7 +124,7 @@ class LeaveDatabaseIT {
         String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
         String director = login("demo.director", System.getenv("OA_LEAVE_IT_DIRECTOR_PASSWORD"));
         String headquartersEmployee = login("demo.e005", System.getenv("OA_LEAVE_IT_HQ_PASSWORD"));
-        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(1000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(10000)).withMinute(0).withSecond(0).withNano(0);
+        var start = findUnoccupiedFixtureStart(1000, 10000, 25);
         String requestId = UUID.randomUUID().toString();
         var request = new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(72), "integration fixture", requestId);
         String body = json.writeValueAsString(java.util.Map.of("leaveType", request.leaveType(), "startTime", request.startTime().toString(), "endTime", request.endTime().toString(), "reason", request.reason(), "requestId", request.requestId()));
@@ -324,7 +324,7 @@ class LeaveDatabaseIT {
     @Test void actionHttpEntryRollsBackEventAndEngineTogether() throws Exception {
         String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
         String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
-        var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(40000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
+        var start = findUnoccupiedFixtureStart(40000, 3000, 4);
         String id = submitForTest(employee,start,72);
         String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_leave_application WHERE id=?", String.class, Long.parseLong(id));
         String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
@@ -337,6 +337,17 @@ class LeaveDatabaseIT {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isZero();
         assertThat(tasks.createTaskQuery().taskId(task).taskAssignee("E002").count()).isEqualTo(1);
         assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isZero();
+    }
+
+    private OffsetDateTime findUnoccupiedFixtureStart(int baseDays, int rangeDays, int spanDays) {
+        for (int attempt = 0; attempt < 100; attempt++) {
+            var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(baseDays + java.util.concurrent.ThreadLocalRandom.current().nextInt(rangeDays)).withMinute(0).withSecond(0).withNano(0);
+            var end = start.plusDays(spanDays);
+            Long count = jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM oa_leave_application WHERE applicant_id=3 AND start_at < ? AND end_at > ?) + (SELECT COUNT(*) FROM oa_business_trip WHERE applicant_id=3 AND start_at < ? AND end_at > ?)", Long.class,
+                    end.toLocalDateTime(),start.toLocalDateTime(),end.toLocalDateTime(),start.toLocalDateTime());
+            if (count != null && count == 0) return start;
+        }
+        throw new IllegalStateException("No unoccupied fixture interval found in isolated database");
     }
 
     private String submitForTest(String token, OffsetDateTime start, int hours) throws Exception {

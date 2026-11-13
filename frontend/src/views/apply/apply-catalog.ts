@@ -15,8 +15,7 @@ import {
  * `ApplyCenterView.vue`（入口页）与 `ApplyStubView.vue`（空壳页）共用这一份数据，
  * 避免两处各写一套中文名 / type 映射而对不上。
  *
- * 重要：这里列出的 7 项业务**全部尚未开发**（后端接口未提供）。
- * 入口页只做「展示入口 + 空壳页」，不得伪造表单、提交与审批流程。
+ * 未接入的业务保持开发中标记；差旅报销当前仅提供草稿和附件，不提供审批。
  */
 
 /** 申请类型的英文短横线命名，直接用于路由 `/apply/:type` */
@@ -62,12 +61,13 @@ export const applyGroups: ApplyGroup[] = [
     key: 'travel',
     title: '差旅类',
     entries: [
-      { type: 'business-trip', name: '出差', description: '出差申请与审批', icon: CarOutlined },
+      { type: 'business-trip', name: '出差', description: '出差申请与审批', icon: CarOutlined, available: true },
       {
         type: 'travel-expense',
         name: '差旅报销',
-        description: '差旅费用报销申请',
+        description: '填写草稿与上传附件，审批待开放',
         icon: WalletOutlined,
+        available: true,
       },
     ],
   },
