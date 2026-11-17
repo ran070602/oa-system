@@ -22,9 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/leave-applications")
-@Profile("leave & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
-public class LeavePreviewController {
+public class LeaveApplicationController {
     private final EmployeeLoginService login;
     private final ApproverDirectory approvers;
     private final LeaveSubmissionService submissions;

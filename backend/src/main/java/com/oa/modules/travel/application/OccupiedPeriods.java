@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 /** Caller must hold the applicant row lock until its application and process are committed. */
 @Component
-@Profile("leave & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class OccupiedPeriods {
     private final JdbcTemplate jdbc;

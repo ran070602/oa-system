@@ -2,7 +2,7 @@
 
 > 历史记录：本文描述已停用的 Session 方案和旧接口，不适用于现有 JWT 登录。旧启动脚本已禁用，请使用 [当前本地启动说明](auth-runtime-review.md)；不要执行本文中的初始化命令。
 
-本批使用本机 18081 端口、local Profile 和独立库 oa_auth_test。现有 Flowable 调试环境使用自己的端口和数据库。身份接口不会出现在 flowable-test 中。
+本批使用本机 18081 端口、local,auth-only Profile 和独立库 oa_auth_test。现有 Flowable 调试环境使用自己的端口和数据库。身份接口不会出现在 flowable-test 中。
 
 ## 1. 准备两种身份
 

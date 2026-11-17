@@ -9,4 +9,6 @@ Vue 3 PC 前端和 Spring Boot 后端共用一个仓库。MySQL 保存组织、�
 3. 按[前后端联调说明](docs/testing/auth-runtime-review.md)开两个终端。在 `backend/` 配置数据库连接、签名密钥并启动服务，在 `frontend/` 安装锁定依赖并启动 Vite。
 4. 打开 [健康检查](http://127.0.0.1:8080/actuator/health)确认数据库为 UP，再用本机初始化的账号登录 [OA 页面](http://localhost:5173)，刷新页面确认会话可恢复。
 
+本地启动只启用 `local`。Spring Boot 先读取公共配置 `application.yml`（数据源、业务流程、附件等），再由 `application-local.yml` 覆盖本机配置，如开放 [SpringDoc-Plus](http://127.0.0.1:8080/doc.html)。业务流程随应用启用。
+
 后续拉取代码时，先核对新增的数据库迁移。后端构建、启动和 Git 拉取均不会自动执行 OA 的 SQL。[后端构建与测试](backend/README.md) · [项目文档索引](docs/README.md)

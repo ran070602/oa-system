@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/business-trips")
-@Profile("leave & travel & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class BusinessTripController {
     private final EmployeeLoginService login;

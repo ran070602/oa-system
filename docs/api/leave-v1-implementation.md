@@ -1,16 +1,16 @@
 # 请假审批 V1 接口（第一批 + 第二批）
 
-启用 `local,leave` Profile；需先在目标测试库审查并执行 `database/07_leave_flowable_v1.sql`，并准备与 Flowable 7.2.0 匹配的引擎表。应用不会自动建库或更新引擎表。隔离库 `oa_auth_test` 已执行该迁移，并在隔离测试中初始化引擎表；旧数据保留。迁移是一次性 MySQL DDL，不可盲目重跑，失败后检查列和索引。未关联流程的旧记录不在新列表中显示；它们的重叠时段保守阻止提交，不猜测历史状态，须单独完成历史数据核查。
+启用 `local` Profile；需先在目标测试库审查并执行 `database/07_leave_flowable_v1.sql`，并准备与 Flowable 7.2.0 匹配的引擎表。应用不会自动建库或更新引擎表。隔离库 `oa_auth_test` 已执行该迁移，并在隔离测试中初始化引擎表；旧数据保留。迁移是一次性 MySQL DDL，不可盲目重跑，失败后检查列和索引。未关联流程的旧记录不在新列表中显示；它们的重叠时段保守阻止提交，不猜测历史状态，须单独完成历史数据核查。
 
 业务和引擎使用同一数据源、事务管理器。流程定义按开发配置部署；后续办理、驳回和撤回实现必须在 Flowable 中写入 `leaveOutcome`（`APPROVED`、`REJECTED`、`WITHDRAWN`）后结束流程。已结束但缺少可识别结果的记录不在列表中猜测状态，时段保守占用。办理、撤回、已办和详情接口由第二批补齐，见下文「第二批」一节。
 
 所有接口需要 Bearer；提交和预览需要 `leave.submit`，待办需要 `leave.decide` 且任务实际分配给当前员工。统一响应为 `code`、`message`、`data`、`traceId`；请假相关 BIGINT 和任务 ID 以字符串返回。请求时间为带 `+08:00` 的 ISO 8601 整点，时长为自然小时；部署需确保 JVM、JDBC 和数据库会话时间配置一致并校验北京时间。`requestId` 是规范小写 UUID，同一申请重试复用，表单变化或重新申请应使用新 UUID。
 
-总部普通员工的部门负责人和总部负责人为同一人时，按员工身份去重，只产生一个预计节点和一个实际任务。负责人无效时拒绝，不回退到上级。`leave` Profile 将 MySQL Connector/J 连接时区及会话固定为 `+08:00`；请假时间以 `DATETIME` 的北京时间读取，任务创建时间按实际瞬时转换为 `+08:00`。
+总部普通员工的部门负责人和总部负责人为同一人时，按员工身份去重，只产生一个预计节点和一个实际任务。负责人无效时拒绝，不回退到上级。公共配置将 MySQL Connector/J 连接时区及会话固定为 `+08:00`；请假时间以 `DATETIME` 的北京时间读取，任务创建时间按实际瞬时转换为 `+08:00`。
 
 ## 自动化验证
 
-在 `backend` 下运行 `mvn -B -ntp verify`；默认包含常规单测与按条件启用的认证数据库 `*Test`，未设置 `OA_AUTH_IT=1` 时认证数据库测试会跳过。默认命令不包含 `LeaveDatabaseIT` 和 `FlowableSandboxIT`。审批人单测可单独运行 `mvn -B -ntp '-Dtest=LeaveApproverDirectoryTest' test`。
+在 `backend` 下运行 `mvn -B -ntp verify`；默认包含常规单测与按条件启用的认证数据库 `*Test`，未设置 `OA_AUTH_IT=1` 时认证数据库测试会跳过。默认命令不包含 `LeaveDatabaseIT` 和 `FlowableSandboxIT`。审批人单测可单独运行 `mvn -B -ntp '-Dtest=OrganizationApproverDirectoryTest' test`。
 
 显式运行 `LeaveDatabaseIT` 需要进程环境变量 `OA_LEAVE_IT=1`、`OA_AUTH_IT_USERNAME`、`OA_AUTH_IT_PASSWORD`、`OA_LEAVE_IT_EMP_PASSWORD`、`OA_LEAVE_IT_MANAGER_PASSWORD`、`OA_LEAVE_IT_DIRECTOR_PASSWORD`、`OA_LEAVE_IT_HQ_PASSWORD`；最后四个分别对应隔离库中的 E003、E002、E001、E005。只写变量名，不要把值写进脚本或日志。确认隔离库和数据归属后运行 `mvn -B -ntp '-Dtest=LeaveDatabaseIT' test`；模拟 UTC JVM 可额外设置 `OA_LEAVE_IT_EXPECT_UTC=1` 并传入 `-Duser.timezone=UTC`。测试会初始化缺少的 Flowable 表并保留部分 fixture 和会话，不删除已有数据。
 

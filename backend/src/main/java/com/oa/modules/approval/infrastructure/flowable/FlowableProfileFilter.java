@@ -10,7 +10,7 @@ public class FlowableProfileFilter implements AutoConfigurationImportFilter, Env
 
     @Override
     public void setEnvironment(Environment environment) {
-        enabled = environment.matchesProfiles("flowable-test | leave");
+        enabled = environment.matchesProfiles("!test & !auth-only");
     }
 
     @Override

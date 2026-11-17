@@ -20,7 +20,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/travel-expense-drafts")
-@Profile("leave & travel & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class TravelExpenseDraftController {
     private final EmployeeLoginService login;

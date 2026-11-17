@@ -40,7 +40,7 @@ try {
     foreach ($name in 'MYSQL_PWD','OA_ENGINEER_PASSWORD','OA_LEAD_PASSWORD') {
         [Environment]::SetEnvironmentVariable($name,$null,'Process')
     }
-    java -jar target/oa-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=local --server.port=18081
+    java -jar target/oa-backend-0.1.0-SNAPSHOT.jar --spring.profiles.active=local,auth-only --server.port=18081
 } finally {
     foreach ($name in 'DB_PASSWORD','MYSQL_PWD','OA_ENGINEER_PASSWORD','OA_LEAD_PASSWORD') {
         [Environment]::SetEnvironmentVariable($name,$null,'Process')

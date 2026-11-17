@@ -19,7 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@Profile("leave & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class BusinessTripService {
     private final JdbcTemplate jdbc;

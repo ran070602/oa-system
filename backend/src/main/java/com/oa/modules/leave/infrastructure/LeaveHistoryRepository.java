@@ -12,7 +12,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-@Profile("leave & !flowable-test")
+@Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class LeaveHistoryRepository {
     private final JdbcTemplate jdbc;

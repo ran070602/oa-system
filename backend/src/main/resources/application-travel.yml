@@ -1,8 +1,0 @@
-spring:
-  servlet:
-    multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
-oa:
-  attachments:
-    directory: ${OA_ATTACHMENT_DIR:}

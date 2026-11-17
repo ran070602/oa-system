@@ -8,7 +8,7 @@
 
 ## 本地启动
 
-统一使用隔离库 `oa_auth_test`、后端 8080 和前端 `http://localhost:5173`。确认隔离库已准备 OA 结构、认证会话迁移、`07_leave_flowable_v1.sql` 和 Flowable 7.2.0 表，不要重复执行迁移。密码与密钥通过隐藏输入传入当前进程，服务只监听回环地址。前端操作见 [联调说明](../docs/testing/auth-runtime-review.md)。
+统一使用隔离库 `oa_auth_test`、后端 8080 和前端 `http://localhost:5173`。按[数据库指南](../database/README.md)准备当前版本的 OA 表、测试账号和 Flowable 7.2.0 表。密码与密钥通过隐藏输入传入当前进程，服务只监听回环地址。前端操作见 [联调说明](../docs/testing/auth-runtime-review.md)。
 
 ```powershell
 $env:DB_URL = 'jdbc:mysql://127.0.0.1:3306/oa_auth_test'
@@ -17,8 +17,9 @@ $env:DB_PASSWORD = [Net.NetworkCredential]::new('', (Read-Host 'Local MySQL pass
 $env:AUTH_JWT_SECRET = [Net.NetworkCredential]::new('', (Read-Host 'Base64 signing key' -AsSecureString)).Password
 $env:OA_AUTH_WEB_ORIGIN = 'http://localhost:5173'
 $env:OA_AUTH_COOKIE_SECURE = 'false'
+$env:OA_ATTACHMENT_DIR = Join-Path $env:LOCALAPPDATA 'OA-System/test-attachments'
 try {
-    mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local,leave' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
+    mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
 } finally {
     Remove-Item Env:DB_PASSWORD,Env:AUTH_JWT_SECRET -ErrorAction SilentlyContinue
 }

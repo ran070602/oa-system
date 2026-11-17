@@ -1,9 +1,21 @@
 spring:
+  jackson:
+    deserialization:
+      adjust-dates-to-context-time-zone: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   liquibase:
     enabled: false
   application:
     name: oa-backend
   datasource:
+    hikari:
+      data-source-properties:
+        nullDatabaseMeansCurrent: "true"
+        connectionTimeZone: "+08:00"
+        forceConnectionTimeZoneToSession: "true"
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
@@ -14,6 +26,17 @@ server:
   address: 127.0.0.1
 flowable:
   database-schema-update: "false"
+  async-executor-activate: false
+  async-history-executor-activate: false
+  history-level: audit
+  process-definition-location-prefix: classpath:/approval-processes/
+  idm:
+    enabled: false
+  eventregistry:
+    enabled: false
+oa:
+  attachments:
+    directory: ${OA_ATTACHMENT_DIR:}
 management:
   endpoints:
     web:

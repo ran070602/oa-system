@@ -14,7 +14,7 @@ $env:AUTH_JWT_SECRET = [Net.NetworkCredential]::new('', (Read-Host 'Base64 signi
 $env:OA_AUTH_WEB_ORIGIN = 'http://localhost:5173'
 $env:OA_AUTH_COOKIE_SECURE = 'false'
 $env:OA_ATTACHMENT_DIR = Join-Path $env:LOCALAPPDATA 'OA-System/test-attachments'
-mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local,leave,travel' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
+mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
 ```
 
 另开 PowerShell，在前端 `frontend` 目录直接启动即可：前端固定调用真实接口，`/api` 由 Vite 代理到后端（默认 `http://127.0.0.1:8080`，可用 `OA_API_PROXY_TARGET` 覆盖）：

@@ -8,9 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 @Repository
-@org.springframework.context.annotation.Profile("leave & !flowable-test")
+@org.springframework.context.annotation.Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
-public class LeaveApproverDirectory implements ApproverDirectory {
+public class OrganizationApproverDirectory implements ApproverDirectory {
     private final LeaveApproverMapper mapper;
 
     @Override
