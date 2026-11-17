@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>审批中心 · 排版稿 v2</title>
+<link rel="stylesheet" href="mockup.css">
+<style>
+
+  body { height: auto; min-height: 1100px; overflow: visible; }
+  .app { height: auto; min-height: 1100px; }
+  .main { min-height: 0; }
+  .content { overflow: visible; flex: none; }
+  .panel { overflow: visible; }
+  .split { min-height: 0; }
+  .list-pane, .detail-pane { overflow: visible; }
+  .list-scroll { overflow: visible; height: auto; }
+
+
+  /* ---------- 左栏：520 → 380，内部卡片等比缩小 ---------- */
+  .list-pane { width: 380px; }
+  .list-toolbar { height: 48px; padding: 0 12px; }
+  .list-toolbar__count { margin-left: auto; font-size: 12px; color: var(--c-text-3); }
+  .list-scroll { padding: 10px 12px 16px; gap: 8px; }
+  .card { padding: 10px 12px; gap: 2px; border-radius: 9px; }
+  .card__title { font-size: 13px; }
+  .card__title-meta { font-size: 11px; }
+  .card .kv { font-size: 12px; line-height: 18px; gap: 2px; }
+  .card .kv__k { width: 54px; }
+  .card__foot { margin-top: 5px; }
+  .card__who, .card__time { font-size: 11px; }
+  .card .tag { font-size: 11px; line-height: 18px; padding: 0 6px; }
+  .avatar--22 { width: 19px; height: 19px; font-size: 10px; }
+
+  /* ---------- 右栏：卡片化 ---------- */
+  .detail-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 18px; }
+  .rcard {
+    display: flex; flex-direction: column;
+    background: var(--c-bg-container); border: 1px solid var(--c-border-2); border-radius: var(--r-lg);
+  }
+  .rcard__head { display: flex; align-items: center; gap: 10px; padding: 13px 18px; border-bottom: 1px solid var(--c-border-light); }
+  .rcard__title { font-size: 15px; font-weight: 600; color: var(--c-text-strong); }
+  .rcard__extra { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .rcard__body { padding: 16px 18px; }
+
+  /* 申请人概览（审批信息卡顶部） */
+  .who2 { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .who2__name { font-size: 15px; font-weight: 600; color: var(--c-text-strong); }
+  .who2__meta { margin-top: 2px; font-size: 12px; color: var(--c-text-3); }
+  .who2__right { margin-left: auto; text-align: right; }
+  .who2__no { font-size: 12px; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
+
+  /* 进度摘要 */
+  .prog { display: flex; align-items: center; gap: 9px; }
+  .prog__bar { position: relative; width: 110px; height: 6px; background: var(--c-border-light); border-radius: 3px; overflow: hidden; }
+  .prog__fill { position: absolute; top: 0; bottom: 0; left: 0; width: 66%; background: var(--c-primary); border-radius: 3px; }
+  .prog__text { font-size: 12px; color: var(--c-text-2); font-variant-numeric: tabular-nums; }
+
+  /* ---------- 审批流程：信息加重 ---------- */
+  .process { padding: 0; }
+  .step { padding-bottom: 18px; }
+  .step__badge--now { background: var(--c-primary); }
+  .step--now .step__main { padding: 10px 14px 12px; margin: -6px 0 2px;
+    background: var(--c-primary-softer); border: 1px solid var(--c-primary-border); border-radius: var(--r-base); }
+  .step--todo .step__name { color: var(--c-text-3); font-weight: 500; }
+  .step--todo .step__state { color: var(--c-text-4); }
+  /* 节点上新增的信息行：处理用时 / 等待时长 / 审批意见 */
+  .step__info { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
+  .step__note {
+    margin-top: 9px; padding: 9px 12px; font-size: 13px; line-height: 1.6; color: var(--c-text);
+    background: var(--c-bg-muted); border-left: 3px solid var(--c-border); border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  }
+  .step--now .step__note { background: #fff; border-left-color: var(--c-primary); color: var(--c-primary-active); }
+  .step--done .step__note { border-left-color: var(--c-success-border); }
+
+  /* 流程结束条 */
+  .process-end { margin-top: 2px; }
+
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ============================================================ 左侧导航 -->
+  <aside class="sider">
+    <div class="sider__brand">
+      <span class="sider__mark">OA</span>
+      <strong class="sider__name">办公系统</strong>
+    </div>
+    <nav class="sider__nav">
+      <div class="nav-item">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.8l8.5 6.7V20a.8.8 0 0 1-.8.8h-4.9V15H9.2v5.8H4.3a.8.8 0 0 1-.8-.8z"/></svg>
+        <span>工作台</span>
+      </div>
+      <div class="nav-item nav-item--active">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="4.6" width="15.6" height="16.6" rx="2"/><path d="M9 3.2h6v3.4H9z"/><path d="m8.6 13.4 2 2 4.2-4.2"/></svg>
+        <span>审批中心</span>
+      </div>
+      <div class="nav-item">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.5h9"/><path d="M4.5 10h6"/><path d="M4.5 15.5h4"/><path d="m13.4 19.5 6.4-6.4a1.7 1.7 0 0 0-2.4-2.4L11 17.1l-.6 3z"/></svg>
+        <span>发起申请</span>
+      </div>
+      <div class="nav-item">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.6" r="3.4"/><path d="M2.8 19.6a6.2 6.2 0 0 1 12.4 0"/><path d="M16.2 6.2a3.2 3.2 0 0 1 0 5.6"/><path d="M17.4 14.6a5.2 5.2 0 0 1 3.8 5"/></svg>
+        <span>组织通讯录</span>
+      </div>
+      <div class="nav-item">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2a7.2 7.2 0 0 1 14.4 0"/></svg>
+        <span>个人中心</span>
+      </div>
+    </nav>
+    <div class="sider__foot">
+      <div class="sider__foot-line"></div>
+      <div>OA 办公系统 v1.0</div>
+    </div>
+  </aside>
+
+  <!-- ================================================================ 主体 -->
+  <div class="main">
+
+    <header class="topbar">
+      <div class="topbar__left">
+        <button class="icon-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.5h17M3.5 12h9.5M3.5 18.5h17"/><path d="m17 9.2 2.8 2.8L17 14.8"/></svg>
+        </button>
+        <span class="topbar__title">审批中心</span>
+      </div>
+      <div class="topbar__search">
+        <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m15.6 15.6 4.4 4.4"/></svg>
+        <span class="topbar__search-text">搜索申请、人员、流程...</span>
+        <span class="topbar__kbd">Ctrl + K</span>
+      </div>
+      <div class="topbar__right">
+        <button class="icon-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 16.2V11a6.4 6.4 0 1 0-12.8 0v5.2l-1.6 2.2h16z"/><path d="M9.6 20.4a2.6 2.6 0 0 0 4.8 0"/></svg>
+        </button>
+        <button class="icon-btn" type="button">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2-2.5 3.5"/><circle cx="12" cy="16.8" r="0.9" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <div class="user">
+          <span class="avatar avatar--user">陈</span>
+          <span class="user__name">陈明</span>
+          <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- 页面头部（OaPageHero） -->
+      <section class="hero">
+        <div class="hero__text">
+          <h1 class="hero__title">审批中心</h1>
+          <p class="hero__sub">处理审批、查询本人申请与历史记录</p>
+          <div class="hero__actions"><span class="btn btn--primary">+ 发起申请</span></div>
+        </div>
+        <div class="hero__art"><span></span><span></span><span></span></div>
+      </section>
+
+      <div class="content">
+
+        <section class="panel">
+          <!-- 三个工作台 -->
+          <div class="panel__tabs">
+            <div class="tab tab--active">待我审批</div>
+            <div class="tab">我的申请</div>
+            <div class="tab">我已审批</div>
+            <div class="panel__tabs-right">
+              <span class="panel__count">共 6 条</span>
+              <button class="icon-btn" type="button">
+                <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 11.2a8.2 8.2 0 1 1-2.4-5.8"/><path d="M20.2 3.6v6.2h-6.2"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="split">
+
+            <!-- ============ 左：任务列表（收窄，卡片等比缩小） ============ -->
+            <div class="list-pane">
+              <div class="list-toolbar">
+                <span class="hint">按提交时间倒序</span>
+                <span class="list-toolbar__count">6 条</span>
+              </div>
+              <div class="list-scroll">
+
+                <div class="card card--active">
+                  <div class="card__head">
+                    <div class="card__title">年假 <span class="card__title-meta">3 天 9 小时</span></div>
+                    <span class="tag tag--process">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">陈明 · 技术部</span></div>
+                  <div class="kv"><span class="kv__k">开始时间</span><span class="kv__v">2026-11-18 09:00</span></div>
+                  <div class="kv"><span class="kv__k">结束时间</span><span class="kv__v">2026-11-21 18:00</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">二级审批 · 分管领导</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">陈</span>陈明</div>
+                    <div class="card__time">提交 2026-11-16 10:24</div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__head">
+                    <div class="card__title">客户拜访 <span class="card__title-meta">3 天 9 小时</span></div>
+                    <span class="tag tag--process">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">林工 · 技术部</span></div>
+                  <div class="kv"><span class="kv__k">行程</span><span class="kv__v">上海 → 杭州</span></div>
+                  <div class="kv"><span class="kv__k">开始时间</span><span class="kv__v">2026-11-20 09:00</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">一级审批 · 技术部负责人</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">林</span>林工</div>
+                    <div class="card__time">提交 2026-11-16 09:12</div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__head">
+                    <div class="card__title">差旅报销 <span class="card__title-meta">¥1,666.50</span></div>
+                    <span class="tag tag--neutral">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">王芳 · 财务部</span></div>
+                  <div class="kv"><span class="kv__k">行程时间</span><span class="kv__v">11-02 09:00 ~ 11-05 18:00</span></div>
+                  <div class="kv"><span class="kv__k">凭证</span><span class="kv__v">3 个附件</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">一级审批 · 财务负责人</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">王</span>王芳</div>
+                    <div class="card__time">提交 2026-11-15 17:40</div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__head">
+                    <div class="card__title">事假 <span class="card__title-meta">9 小时</span></div>
+                    <span class="tag tag--process">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">赵磊 · 技术部</span></div>
+                  <div class="kv"><span class="kv__k">开始时间</span><span class="kv__v">2026-11-19 09:00</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">一级审批 · 技术部负责人</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">赵</span>赵磊</div>
+                    <div class="card__time">提交 2026-11-15 14:02</div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__head">
+                    <div class="card__title">病假 <span class="card__title-meta">2 天</span></div>
+                    <span class="tag tag--process">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">孙倩 · 行政部</span></div>
+                  <div class="kv"><span class="kv__k">开始时间</span><span class="kv__v">2026-11-17 09:00</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">一级审批 · 行政负责人</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">孙</span>孙倩</div>
+                    <div class="card__time">提交 2026-11-15 09:30</div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card__head">
+                    <div class="card__title">调休 <span class="card__title-meta">4 小时</span></div>
+                    <span class="tag tag--process">审批中</span>
+                  </div>
+                  <div class="kv"><span class="kv__k">申请人</span><span class="kv__v">周航 · 技术部</span></div>
+                  <div class="kv"><span class="kv__k">开始时间</span><span class="kv__v">2026-11-16 14:00</span></div>
+                  <div class="kv"><span class="kv__k">当前节点</span><span class="kv__v">一级审批 · 技术部负责人</span></div>
+                  <div class="card__foot">
+                    <div class="card__who"><span class="avatar avatar--22 avatar--applicant">周</span>周航</div>
+                    <div class="card__time">提交 2026-11-14 16:10</div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            <!-- ============ 右：审批信息（唯一卡片）+ 审批流程（独立卡片） ============ -->
+            <div class="detail-pane">
+              <div class="detail-body">
+
+                <!-- 审批信息 -->
+                <section class="rcard">
+                  <div class="rcard__head">
+                    <span class="rcard__title">审批信息</span>
+                    <span class="rcard__extra">
+                      <span class="tag tag--process">审批中</span>
+                    </span>
+                  </div>
+                  <div class="rcard__body">
+
+                    <div class="who2">
+                      <span class="avatar avatar--36 avatar--applicant">陈</span>
+                      <span>
+                        <div class="who2__name">陈明</div>
+                        <div class="who2__meta">技术部 · 前端工程师 · 工号 E003</div>
+                      </span>
+                      <span class="who2__right">
+                        <div class="who2__no">申请编号 318</div>
+                        <div class="who2__meta" style="margin-top:4px">提交时间 2026-11-16 10:24</div>
+                      </span>
+                    </div>
+
+                    <div class="fields">
+                      <div class="field"><span class="field__label">假别</span><span class="field__value">年假</span></div>
+                      <div class="field"><span class="field__label">请假时长</span><span class="field__value">3 天 9 小时（81 小时）</span></div>
+                      <div class="field"><span class="field__label">开始时间</span><span class="field__value">2026-11-18 09:00</span></div>
+                      <div class="field"><span class="field__label">结束时间</span><span class="field__value">2026-11-21 18:00</span></div>
+                      <div class="field"><span class="field__label">当前节点</span><span class="field__value">二级审批 · 分管领导</span></div>
+                      <div class="field"><span class="field__label">当前办理人</span><span class="field__value field__value--inline"><span class="avatar avatar--22 avatar--role">李</span>李强（分管领导）</span></div>
+                      <div class="field field--full"><span class="field__label">请假事由</span><span class="field__value field__value--block">赴上海参加客户现场需求评审，随行 2 人，需与客户确认二期范围与验收标准，行程 11-18 至 11-21。</span></div>
+                    </div>
+
+                  </div>
+                </section>
+
+                <!-- 审批流程（独立卡片，节点竖线连接，信息加重） -->
+                <section class="rcard">
+                  <div class="rcard__head">
+                    <span class="rcard__title">审批流程</span>
+                    <span class="rcard__extra">
+                      <span class="prog">
+                        <span class="prog__bar"><span class="prog__fill"></span></span>
+                        <span class="prog__text">已完成 2 / 3 节点</span>
+                      </span>
+                    </span>
+                  </div>
+                  <div class="rcard__body">
+                    <div class="process">
+
+                      <div class="step">
+                        <div class="step__avatar">
+                          <span class="avatar avatar--36 avatar--applicant">陈</span>
+                          <span class="step__badge step__badge--success">
+                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>
+                          </span>
+                        </div>
+                        <div class="step__main">
+                          <div class="step__row1">
+                            <span class="step__name">陈明</span>
+                            <span class="node-chip">申请人</span>
+                            <span class="step__time">2026-11-16 10:24</span>
+                          </div>
+                          <div class="step__state state--success">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>
+                            提交申请
+                          </div>
+                          <div class="step__info">技术部 · 前端工程师</div>
+                        </div>
+                      </div>
+
+                      <div class="step">
+                        <div class="step__avatar">
+                          <span class="avatar avatar--36 avatar--approver">张</span>
+                          <span class="step__badge step__badge--success">
+                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>
+                          </span>
+                        </div>
+                        <div class="step__main">
+                          <div class="step__row1">
+                            <span class="step__name">张伟</span>
+                            <span class="node-chip">一级审批 · 技术部负责人</span>
+                            <span class="step__time">2026-11-16 14:05</span>
+                          </div>
+                          <div class="step__state state--success">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.6 4.4 4.4L19 7.4"/></svg>
+                            同意
+                          </div>
+                          <div class="step__info">
+                            <span>审批用时 3 小时 41 分</span>
+                            <span>·</span>
+                            <span>一级审批已完成</span>
+                          </div>
+                          <div class="step__note">情况属实，同意。请提前做好交接。</div>
+                        </div>
+                      </div>
+
+                      <div class="step step--now">
+                        <div class="step__avatar">
+                          <span class="avatar avatar--36 avatar--role">李</span>
+                          <span class="step__badge step__badge--now"></span>
+                        </div>
+                        <div class="step__main">
+                          <div class="step__row1">
+                            <span class="step__name">李强</span>
+                            <span class="node-chip">二级审批 · 分管领导</span>
+                            <span class="step__time">待处理</span>
+                          </div>
+                          <div class="step__state state--process">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.4"/><path d="M12 7.6V12l3 1.8"/></svg>
+                            等待你处理
+                          </div>
+                          <div class="step__info">
+                            <span>已等待 5 小时 12 分</span>
+                            <span>·</span>
+                            <span>该节点通过后流程结束</span>
+                          </div>
+                          <div class="step__note">一级审批已同意，现在需要二级审批出具意见；同意后申请即刻生效，驳回则退回申请人。</div>
+                        </div>
+                      </div>
+
+                      <div class="step step--todo">
+                        <div class="step__avatar">
+                          <span class="avatar avatar--36 avatar--wait">结</span>
+                          <span class="step__badge step__badge--wait"></span>
+                        </div>
+                        <div class="step__main">
+                          <div class="step__row1">
+                            <span class="step__name">流程结束</span>
+                            <span class="node-chip">未开始</span>
+                            <span class="step__time">—</span>
+                          </div>
+                          <div class="step__state">全部节点通过后自动结束并通知申请人</div>
+                        </div>
+                      </div>
+
+                    </div>
+
+                    <div class="process-end">
+                      <svg class="icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6V12l3 1.8"/></svg>
+                      流程进行中 · 已用时 5 小时 12 分 · 还剩 1 个节点
+                    </div>
+                  </div>
+                </section>
+
+              </div>
+
+              <!-- 操作栏 -->
+              <div class="detail-foot">
+                <div class="detail-foot__left">
+                  <span class="hint">操作按钮以服务端返回的可执行动作为准</span>
+                </div>
+                <div class="detail-foot__right">
+                  <span class="btn btn--default">转办</span>
+                  <span class="btn btn--danger">驳回</span>
+                  <span class="btn btn--primary">同意</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+
+
+      </div>
+    </div>
+  </div>
+</body>
+</html>
