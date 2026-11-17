@@ -1,4 +1,5 @@
--- Run on an existing oa_demo or an isolated schema with the V1 four-person fixture.
+-- 仅在已有四人测试数据的本机隔离库扩充模拟员工。
+USE oa_auth_test;
 -- Stop on the first error. The transaction protects all DML in this file.
 CREATE TEMPORARY TABLE IF NOT EXISTS oa_seed_guard (bad INT NOT NULL CHECK (bad = 0));
 CREATE TEMPORARY TABLE IF NOT EXISTS oa_seed_roster (

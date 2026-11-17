@@ -5,8 +5,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 class InitializeDemoPasswords {
     public static void main(String[] args) throws Exception {
         String url = System.getenv("DB_URL");
-        if (!"jdbc:mysql://127.0.0.1:3306/oa_auth_test".equals(url)
-                && !"jdbc:mysql://127.0.0.1:3306/oa_demo".equals(url)) {
+        if (!"jdbc:mysql://127.0.0.1:3306/oa_auth_test".equals(url)) {
             throw new IllegalArgumentException("Only local OA demo schemas are allowed");
         }
         boolean reset = args.length == 1 && "--reset".equals(args[0]);

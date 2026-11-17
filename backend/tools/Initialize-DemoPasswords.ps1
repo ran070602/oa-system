@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('oa_demo','oa_auth_test')][string]$Database = 'oa_demo',
+    [ValidateSet('oa_auth_test')][string]$Database = 'oa_auth_test',
     [switch]$Reset
 )
 $ErrorActionPreference = 'Stop'

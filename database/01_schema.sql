@@ -1,6 +1,6 @@
--- Fresh local installation only. Stop on the first error.
-CREATE DATABASE oa_demo CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE oa_demo;
+-- 正式业务库首次建库；已有库使用增量迁移。遇错停止。
+CREATE DATABASE oa_system CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+USE oa_system;
 SET NAMES utf8mb4;
 
 -- 登录账号

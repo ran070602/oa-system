@@ -2,6 +2,8 @@
 
 Vue 3 PC 前端和 Spring Boot 后端共用一个仓库。MySQL 保存组织、认证及审批业务数据，Flowable 管理流程实例和任务。
 
+正式业务库统一命名为 `oa_system`，OA 业务表和 Flowable 引擎表使用同一个库。正式建库和已有数据迁移见[数据库指南](database/README.md)。下面的本地联调步骤使用可写入模拟数据的独立测试库。
+
 ## 首次在 Windows 本地启动
 
 1. 准备 MySQL 8.0.16 或更高的兼容版本、JDK（编译目标 21，本项目开发使用 25）、Maven 3.9.4、Node.js 22.12 或以上及 npm。以下命令使用 PowerShell 7。

@@ -21,7 +21,7 @@ try {
         $OutputEncoding = [Text.UTF8Encoding]::new($false)
         # CREATE DATABASE (without IF NOT EXISTS) is the guard against reseeding.
         foreach ($file in '01_schema.sql','02_init_data.sql') {
-            $sql = [IO.File]::ReadAllText((Join-Path $database $file)).Replace('oa_demo','oa_auth_test')
+            $sql = [IO.File]::ReadAllText((Join-Path $database $file)).Replace('oa_system','oa_auth_test')
             $sql | mysql @mysqlArgs
             if ($LASTEXITCODE) { throw "Sandbox initialization stopped at $file" }
         }

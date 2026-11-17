@@ -1,5 +1,6 @@
 -- Run once on the empty demo schema, in one connection with stop-on-error.
-USE oa_demo;
+-- 仅用于本机测试数据。
+USE oa_auth_test;
 SET NAMES utf8mb4;
 START TRANSACTION;
 INSERT INTO sys_user (id,login_name,password_hash,enabled) VALUES
