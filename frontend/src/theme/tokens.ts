@@ -81,6 +81,8 @@ export const oaFont = {
   size: 14,
   sizeSmall: 13,
   sizeCaption: 12,
+  /** 极小号：只做说明的辅助标记（如工作台快捷入口的「待开放」小标），不要用于正文 */
+  sizeMicro: 11,
   lineHeight: 1.6,
 } as const
 
@@ -106,8 +108,14 @@ export const oaSpacing = {
 export const oaLayout = {
   /** 顶栏高度 */
   headerHeight: 56,
-  /** 左侧导航宽度 */
+  /** 左侧导航宽度基线（保留数值形式，供需要 px 的场景使用） */
   siderWidth: 208,
+  /**
+   * 左侧导航**实际**渲染宽度：按参考设计稿「左侧栏约占页面 16%」做比例式宽度。
+   * 下限 220px 保证 1024px 基线仍可读；上限 264px 避免超宽屏侧栏抢走主内容宽度。
+   * 该值作为字符串直接交给 `a-layout-sider` 的 `width`（antd 对非数字宽度原样透传）。
+   */
+  siderWidthFluid: 'clamp(220px, 16vw, 264px)',
   /** 主内容区左右内边距 */
   pagePaddingInline: 24,
   /** 主内容区上下内边距 */
@@ -132,6 +140,11 @@ export const oaShell = {
   siderItemTextActive: '#172033',
   siderItemBgHover: 'rgba(255, 255, 255, 0.08)',
   siderItemBgActive: '#ffffff',
+  /**
+   * 侧栏分组标题（工作台 / 协同办公 / 个人 / 系统管理）。
+   * 比 `siderItemText` 更暗一档：形成「分组标签 < 条目标题」的层级，不抢条目注意力。
+   */
+  siderGroupTitle: '#6d7c94',
   headerBg: '#ffffff',
   headerBorder: '#eef1f6',
   /** 顶栏搜索框底色 */

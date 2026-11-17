@@ -21,7 +21,10 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const menus = computed(() => visibleNavigation(auth.currentUser?.roles ?? []))
+/** 按角色过滤后的分组导航（分组标题 + 条目） */
+const menuGroups = computed(() => visibleNavigation(auth.currentUser?.roles ?? []))
+/** 扁平化后的条目列表：选中态与展开态都要在整棵导航里查找 */
+const flatItems = computed(() => menuGroups.value.flatMap((group) => group.items))
 const collapsed = ref(false)
 
 /**
@@ -30,12 +33,12 @@ const collapsed = ref(false)
  */
 const selectedKeys = computed(() => {
   const paths: string[] = []
-  for (const item of menus.value) {
+  for (const item of flatItems.value) {
     paths.push(item.path)
     for (const child of item.children ?? []) paths.push(child.path)
   }
   return paths
-    .filter((path) => route.path === path || route.path.startsWith(`${path}/`))
+    .filter((path) => path && (route.path === path || route.path.startsWith(`${path}/`)))
     .sort((a, b) => b.length - a.length)
     .slice(0, 1)
 })
@@ -47,9 +50,9 @@ const selectedKeys = computed(() => {
  */
 const openKeys = ref<string[]>([])
 watch(
-  [() => route.path, menus],
+  [() => route.path, flatItems],
   ([path]) => {
-    const parent = menus.value.find((item) =>
+    const parent = flatItems.value.find((item) =>
       item.children?.some((child) => path === child.path || path.startsWith(`${child.path}/`)),
     )
     openKeys.value = parent ? [parent.path] : []
@@ -60,7 +63,10 @@ watch(
 const pageTitle = computed(() => String(route.meta.title ?? '协同办公'))
 
 function onMenuClick({ key }: { key: string | number }) {
-  if (typeof key === 'string' && key !== route.path) router.push(key)
+  if (typeof key !== 'string') return
+  // 未开发入口的 key 以 `soon:` 开头：点击不跳转（条目上已有「待开放」小标说明）
+  if (key.startsWith('soon:')) return
+  if (key !== route.path) router.push(key)
 }
 
 function onUserMenuClick({ key }: { key: string | number }) {
@@ -94,7 +100,7 @@ async function logout() {
   <a-layout class="oa-shell">
     <a-layout-sider
       class="oa-sider"
-      :width="oaLayout.siderWidth"
+      :width="oaLayout.siderWidthFluid"
       :collapsed-width="64"
       :collapsed="collapsed"
       :trigger="null"
@@ -115,17 +121,31 @@ async function logout() {
           :selected-keys="selectedKeys"
           @click="onMenuClick"
         >
-          <template v-for="item in menus" :key="item.path">
-            <a-sub-menu v-if="item.children?.length" :key="item.path">
-              <template #icon><component :is="item.icon" /></template>
-              <template #title>{{ item.label }}</template>
-              <a-menu-item v-for="child in item.children" :key="child.path">{{ child.label }}</a-menu-item>
-            </a-sub-menu>
-            <a-menu-item v-else :key="item.path">
-              <template #icon><component :is="item.icon" /></template>
-              {{ item.label }}
-            </a-menu-item>
-          </template>
+          <!-- 分组标题 + 条目：比原来一条平铺列表更好扫读 -->
+          <a-menu-item-group v-for="group in menuGroups" :key="group.key">
+            <template #title>
+              <span v-show="!collapsed" class="oa-sider__group-title">{{ group.title }}</span>
+            </template>
+
+            <template v-for="item in group.items" :key="item.path || item.label">
+              <a-sub-menu v-if="item.children?.length" :key="item.path">
+                <template #icon><component :is="item.icon" /></template>
+                <template #title>{{ item.label }}</template>
+                <a-menu-item v-for="child in item.children" :key="child.path">{{ child.label }}</a-menu-item>
+              </a-sub-menu>
+
+              <a-menu-item
+                v-else
+                :key="item.soon ? `soon:${item.label}` : item.path"
+                :class="{ 'oa-sider__item--soon': item.soon }"
+              >
+                <template #icon><component :is="item.icon" /></template>
+                <span class="oa-sider__item-label">{{ item.label }}</span>
+                <!-- 用 v-if 而不是 v-show：未开发入口只有 3 个，没必要给每个条目都留一个隐藏节点 -->
+                <span v-if="item.soon && !collapsed" class="oa-sider__soon">待开放</span>
+              </a-menu-item>
+            </template>
+          </a-menu-item-group>
         </a-menu>
       </a-config-provider>
     </a-layout-sider>
@@ -232,6 +252,41 @@ async function logout() {
 }
 
 .oa-sider__menu { border-inline-end: 0; }
+
+/* 分组标题：比条目标题更暗一档，形成层级；条目用内边距撑开节奏，不额外加分割线 */
+.oa-sider__group-title {
+  display: block;
+  padding: 0 4px;
+  font-size: var(--oa-font-micro);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--oa-sider-group-title);
+}
+
+/* 让分组标题与上一组之间拉开距离，同时压缩组内第一项的顶部留白 */
+.oa-sider__menu :deep(.ant-menu-item-group) + :deep(.ant-menu-item-group) {
+  margin-top: var(--oa-space-sm);
+}
+.oa-sider__menu :deep(.ant-menu-item-group-title) {
+  padding: 0 14px var(--oa-space-xs);
+  line-height: 22px;
+}
+
+/* 条目：标题占满可用宽度，右侧留给「待开放」小标 */
+.oa-sider__item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* 未开发入口：整条压暗，避免看起来和可用入口一样；小标用弱边框弱文字，不用告警色 */
+.oa-sider__item--soon { color: var(--oa-sider-group-title); }
+.oa-sider__soon {
+  flex: none;
+  margin-left: var(--oa-space-xs);
+  padding: 0 6px;
+  font-size: var(--oa-font-micro);
+  line-height: 17px;
+  color: var(--oa-sider-group-title);
+  border: 1px solid var(--oa-sider-item-bg-hover);
+  border-radius: var(--oa-radius-xs);
+}
 
 .oa-header {
   display: flex;
