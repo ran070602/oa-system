@@ -1,14 +1,19 @@
 -- Additive migration: review target and execute once. MySQL DDL commits implicitly.
 -- Existing applications are not altered or backfilled.
+-- 请假审批及撤回操作记录
 CREATE TABLE oa_leave_event (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   application_id BIGINT NOT NULL,
+  -- 办理人的员工主键，关联 org_employee.id
   actor_id BIGINT NOT NULL,
+  -- 办理时记录的员工姓名
   actor_name VARCHAR(100) NOT NULL,
   action ENUM('APPROVE','REJECT','WITHDRAW') NOT NULL,
+  -- Flowable 任务标识，用于关联本次办理的任务
   task_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
   node_name VARCHAR(255) NULL,
   comment_text VARCHAR(2000) NULL,
+  -- 操作实际记录时间，精确到毫秒
   occurred_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   UNIQUE KEY uk_leave_event_task (task_id),
   KEY idx_leave_event_application (application_id, occurred_at, id),
