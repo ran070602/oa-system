@@ -493,7 +493,11 @@ function onWithdraw() {
   <div class="oa-approval">
     <OaPageHero title="审批中心" subtitle="处理审批、查询本人申请与历史记录">
       <template #actions>
-        <a-button @click="router.push('/approvals/business-trips')">出差审批</a-button>
+        <!--
+          本区域只允许一个 primary 按钮（frontend/AGENTS.md §8）。
+          原先这里还有一个「出差审批」按钮，指向独立的 /approvals/business-trips 页面；
+          三类业务已合并进本页的三个工作台，该路由与页面一并删除，按钮随之移除。
+        -->
         <a-button type="primary" @click="router.push('/apply')">
           + {{ approvalWorkbenchLabels.create }}
         </a-button>
