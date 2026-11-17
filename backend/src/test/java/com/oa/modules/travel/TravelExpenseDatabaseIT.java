@@ -23,6 +23,28 @@ class TravelExpenseDatabaseIT {
     @Autowired TravelExpenseDraftService drafts;
     @Autowired TravelExpenseAttachmentService attachments;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired com.oa.modules.travel.application.TravelExpenseSubmissionService submissions;
+    @Autowired com.oa.modules.travel.application.TravelExpenseActionService actions;
+    @Autowired org.flowable.engine.TaskService tasks;
+    @Autowired org.flowable.engine.RuntimeService runtime;
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {71, 72, 73})
+    void departmentApprovalEndsExpenseProcess(int hours) {
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            var start = OffsetDateTime.parse("2020-01-01T09:00:00+08:00");
+            var key = java.util.UUID.randomUUID().toString();
+            var draft = new TravelExpenseDraftService.Request("OTHER", start, start.plusHours(hours), null, "fixture", key);
+            long id = Long.parseLong(drafts.create(3, draft));
+            submissions.submit(3, id, key);
+            var process = runtime.createProcessInstanceQuery().processInstanceBusinessKey("expense:" + id).singleResult();
+            var task = tasks.createTaskQuery().processInstanceId(process.getId()).singleResult();
+            assertThat(task.getAssignee()).isEqualTo("E002");
+            actions.complete(task.getId(), 2, "E002", "fixture", "APPROVE", null);
+            assertThat(runtime.createProcessInstanceQuery().processInstanceId(process.getId()).count()).isZero();
+            tx.setRollbackOnly();
+        });
+    }
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
         p.add("spring.datasource.url",()->"jdbc:mysql://127.0.0.1:3306/oa_auth_test");
         p.add("spring.datasource.username",()->System.getenv("OA_AUTH_IT_USERNAME"));
