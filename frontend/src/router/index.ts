@@ -1,4 +1,4 @@
-﻿import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 import type { Pinia } from 'pinia'
 import { useAuthStore } from '../stores/auth'
 import { resolveRouteAccess } from './access'
@@ -24,6 +24,10 @@ export function createAppRouter(pinia: Pinia) {
           // 请假是 V1 第一个接入真实接口的申请类型，走独立页面；其余类型仍走空壳页。
           // 静态段声明在 `apply/:type` 之前，语义更清楚（vue-router 也会优先匹配静态段）。
           { path: 'apply/leave', name: 'apply-leave', component: () => import('../views/apply/LeaveApplyView.vue'), meta: { title: '请假申请', requiresAuth: true } },
+          // 出差与差旅报销已接通后端 `modules/travel` 的真实端点，同样走独立页面；其余类型仍是空壳页。
+          // 静态段声明在 `apply/:type` 之前，语义更清楚（vue-router 也会优先匹配静态段）。
+          { path: 'apply/business-trip', name: 'apply-business-trip', component: () => import('../views/apply/TripApplyView.vue'), meta: { title: '出差申请', requiresAuth: true } },
+          { path: 'apply/travel-expense', name: 'apply-travel-expense', component: () => import('../views/apply/TravelExpenseApplyView.vue'), meta: { title: '差旅报销', requiresAuth: true } },
           { path: 'apply/:type', name: 'apply-type', component: () => import('../views/apply/ApplyStubView.vue'), meta: { title: '发起申请', requiresAuth: true } },
           { path: 'contacts', name: 'contacts', component: () => import('../views/contacts/ContactsView.vue'), meta: { title: '组织通讯录', requiresAuth: true } },
           { path: 'organization/departments', component: () => import('../views/organization/DepartmentView.vue'), meta: { title: '部门管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
