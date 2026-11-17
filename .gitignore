@@ -38,6 +38,7 @@ backups/
 *.xlsx
 *.xls
 *.sql
+!database/16_oa_schema_comments.sql
 !database/01_schema.sql
 !database/02_init_data.sql
 !database/03_verify.sql
