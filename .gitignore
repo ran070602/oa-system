@@ -51,3 +51,6 @@ backups/
 !database/10_business_trip_event.sql
 !database/11_travel_expense_draft.sql
 !database/12_expense_draft_idempotency.sql
+!database/13_travel_expense_flow.sql
+!database/14_travel_expense_event.sql
+!database/15_employee_contact.sql

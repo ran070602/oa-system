@@ -29,6 +29,7 @@ class FoundationTest {
     @MockitoBean LoginAccountMapper accounts;
     @MockitoBean EmployeeDirectory employees;
     @MockitoBean OrganizationMapper organization;
+    @MockitoBean com.oa.modules.organization.infrastructure.ContactDirectoryMapper contacts;
     @MockitoBean AuthSessionMapper sessions;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired MockMvc mvc;
