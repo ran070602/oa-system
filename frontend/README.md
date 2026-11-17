@@ -6,45 +6,40 @@ Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus、Axios、Vitest �
 
 ## 目录职责
 
-- `src/api`：真实 HTTP 请求与 Mock/真实模式分流。
+- `src/api`：真实 HTTP 请求、`ApiResponse<T>` 解包与认证恢复。
 - `src/stores`：Pinia 应用状态。Access Token 和当前用户只保存在页面运行内存中。
 - `src/router`：路由、登录守卫、角色访问和导航配置。
 - `src/layouts`：登录后的侧栏、顶栏、面包屑与内容框架。
 - `src/views`：登录、工作台、审批占位、组织管理、个人中心和错误页。
-- `src/mocks`：开发演示认证及 15 人组织数据。
 - `src/types`：前后端共享概念在前端的 TypeScript 类型。
-- `src/utils`：运行模式等通用配置。
+- `src/utils`：运行时配置（API 基地址）。
 - `tests`：单元测试和 Edge 浏览器交互测试。
 
 ## 启动
 
+前端只调用真实后端接口，**本地登录必须先把后端起起来**，并准备好可用的员工账号。
+
 ```powershell
-cd D:\workspace\oa-system-frontend\frontend
+# 先启动后端（默认 8080），见 backend/README.md；然后在 frontend 目录执行：
 npm.cmd install
 npm.cmd run dev
 ```
 
-Vite 会在终端显示浏览器地址。开发代理把 `/api` 转发至 `http://127.0.0.1:8080`。
+Vite 会在终端显示浏览器地址。开发代理把 `/api` 转发至 `http://127.0.0.1:8080`，
+可用 `OA_API_PROXY_TARGET` 覆盖。后端未启动时，登录页会提示「无法连接服务器，请检查网络后重试」。
 
-## 开发 Mock 模式
+## 开发登录
 
-仓库的 `.env.development` 显式启用 Mock 和快捷账号。Mock 模式会在顶栏和组织页面显示标识，不会调用 Spring Boot，也不会写入 MySQL 或 Flowable。
+仓库不再提供运行时 Mock 模式，也没有可切换的模式开关与快捷账号：登录、刷新会话、退出、
+当前用户查询，以及部门树、员工列表、员工详情都直接请求 `/api/v1/*`。
 
-快捷账号会同时填写账号和公开的前端 Mock 密码，拿到项目后可以直接体验页面。这个密码只用于前端 Mock，不是后端演示账号的真实密码。切换为 `VITE_API_MODE=real` 后，快捷账号区域会隐藏，Mock 密码不会发送给 Spring Boot。密码不会写入 Pinia、localStorage、sessionStorage 或 URL。
+浏览器用例不依赖后端：它们在测试文件里用 `page.route()` 扮演认证与业务接口，
+替身只存在于 `tests/` 下，产品代码里没有任何 Mock 分支。真实后端联调与
+Cookie / 会话刷新回归见 `tests/real/README.md`。
 
-三个快捷账号为：
+## 接口与认证约定
 
-| 员工 | 员工编号 | 登录账号 |
-|---|---|---|
-| 普通员工 | E003 | `demo.engineer` |
-| 技术部负责人 | E002 | `demo.techlead` |
-| 系统管理员 | E001 | `demo.director` |
-
-生产构建会强制关闭 Mock 和快捷账号，即使错误设置了相应环境变量。
-
-## 真实 API 模式
-
-在本地 `.env.local` 中设置 `VITE_API_MODE=real`，登录与身份查询分别对应：
+登录、身份查询与组织查询分别对应：
 
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
@@ -56,7 +51,7 @@ Vite 会在终端显示浏览器地址。开发代理把 `/api` 转发至 `http:
 
 Axios 会统一添加 Bearer Token、10 秒超时，并把 `ApiResponse<T>` 解包。认证请求携带 HttpOnly Refresh Cookie；前端路由和菜单只改善使用体验，后端仍须对每个业务接口做身份和权限校验。
 
-当前后端认证工作树已定义 Refresh、Logout、Refresh Cookie 和来源校验契约，但相关改动尚未提交，真实联调尚未执行。审批页面明确显示“功能开发中”，不会调用 `/api/dev/flowable/**`。
+当前后端已实现认证与组织接口（`EmployeeLoginController`、`OrganizationController`）；本机联调步骤见 `docs/testing/auth-runtime-review.md`，真实联调与回归尚未在本批次执行。审批页面明确显示“功能开发中”，不会调用 `/api/dev/flowable/**`。
 
 ## 登录态恢复
 

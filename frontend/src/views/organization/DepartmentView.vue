@@ -2,7 +2,6 @@
 import { onMounted, ref } from 'vue'
 import { getDepartmentTree } from '../../api/organization'
 import type { DepartmentNode } from '../../types/organization'
-import { runtime } from '../../utils/runtime'
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -27,7 +26,7 @@ onMounted(load)
 
 <template>
   <section>
-    <div class="page-heading"><div><h1>部门管理</h1><p>查看企业部门层级和负责人信息</p></div><el-tag v-if="runtime.apiMode === 'mock'" type="warning">Mock 数据</el-tag></div>
+    <div class="page-heading"><div><h1>部门管理</h1><p>查看企业部门层级和负责人信息</p></div></div>
     <el-alert v-if="errorMessage" :title="errorMessage" type="error" :closable="false"><el-button link @click="load">重新加载</el-button></el-alert>
     <el-card v-loading="loading" shadow="never">
       <el-empty v-if="!loading && !tree.length" description="暂无部门" />
@@ -38,7 +37,7 @@ onMounted(load)
           <el-descriptions-item label="部门编码">{{ selected.code }}</el-descriptions-item>
           <el-descriptions-item label="上级部门">{{ selected.parentName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="部门负责人">{{ selected.managerName || '暂未设置' }}</el-descriptions-item>
-          <el-descriptions-item label="员工数量">{{ selected.employeeCount ?? '接口暂未提供' }}<span v-if="runtime.apiMode === 'mock' && selected.employeeCount !== undefined">（Mock）</span></el-descriptions-item>
+          <el-descriptions-item label="员工数量">{{ selected.employeeCount ?? '接口暂未提供' }}</el-descriptions-item>
         </el-descriptions>
       </div>
     </el-card>

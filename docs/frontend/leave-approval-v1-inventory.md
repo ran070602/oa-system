@@ -27,7 +27,7 @@
 | `ApprovalCenterView.vue:135-172` | `approvalTypeMeta`：6 种申请类型的文案/图标/配色 | 同上 |
 | `DashboardView.vue` | 统计卡、日程、待办、考勤、消息 | 页顶 `<OaDemoNotice>` |
 | `ProfileView.vue` | 手机号/邮箱显示「未提供」 | 页顶 `a-alert` |
-| `ContactsView.vue` | 部门树与员工列表走真实 API 层（mock 模式下返回演示数据） | `a-alert`「当前为 Mock 演示模式」 |
+| `ContactsView.vue` | 部门树与员工列表走真实 API 层（已无 Mock 演示数据） | 无 |
 
 ### 1.3 已有的前端数据模型（`ApprovalCenterView.vue:51-129`）
 
@@ -56,7 +56,7 @@ interface ApprovalHistoryItem { status: ApprovalStatus; operator: string; operat
 - 分页：`PageResult<T> = { page, size, total, records }`
 - 错误：`ApiError { message, status?, code?, traceId? }`，网络不可达时 `status` 为 `undefined`
 - 认证：`Authorization: Bearer <token>`；401 自动刷新一次并**只重放 GET/HEAD/OPTIONS**；写请求返回 `AUTH_RETRY_REQUIRED`，提示用户确认结果后再重试（**这一点直接决定「重复提交」的验收标准**）
-- Mock/真实分流：`runtime.apiMode`（`src/utils/runtime.ts`），Mock 仅在 `DEV` 且 `VITE_API_MODE=mock` 时生效
+- 环境：前端只打真实接口（不再有 Mock/真实分流与 `VITE_API_MODE`），基地址取 `runtime.apiBaseUrl`（`src/utils/runtime.ts`）
 
 ---
 
@@ -177,7 +177,7 @@ interface ApprovalHistoryItem { status: ApprovalStatus; operator: string; operat
 
 ### 5.1 前置
 
-- 后端启动，`OA_API_PROXY_TARGET` 指向该后端；前端以 **real 模式**启动（非 `VITE_API_MODE=mock`），确认页面顶部**不再出现**「Mock 模式」标签与「演示数据」提示。
+- 后端启动，`OA_API_PROXY_TARGET` 指向该后端；前端直接 `npm run dev`（不再有 Mock 模式与「Mock 模式」标签）。
 - 账号：**E003**（申请人）、**E002**（一级审批）、**E001**（二级审批）。
   ⚠️ 草案第 10 行明确：E003→E002→E001 仅用于技术验证，正式审批人解析规则未定，**该链路只作验收演示，不作为业务规则**。
 - 使用隔离测试数据，不污染现有数据。

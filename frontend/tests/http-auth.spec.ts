@@ -10,7 +10,6 @@ import {
   setAccessToken,
 } from '../src/api/http'
 import { logout } from '../src/api/auth'
-import { runtime } from '../src/utils/runtime'
 
 function unauthorized(config: InternalAxiosRequestConfig) {
   return new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {
@@ -53,10 +52,8 @@ describe('http auth handling', () => {
     // 即使内存里有 Access Token，也不应该挂到退出请求上：
     // 服务端 logout 只按 Cookie 撤销会话，而挂上过期的 Bearer 会让请求在认证过滤器处
     // 直接 401，退出接口根本执行不到。
-    const originalMode = runtime.apiMode
     const originalAdapter = authHttp.defaults.adapter
     const seen: Array<string | undefined> = []
-    runtime.apiMode = 'real'
     authHttp.defaults.adapter = async (config) => {
       seen.push(config.headers.Authorization as string | undefined)
       return {
@@ -69,7 +66,6 @@ describe('http auth handling', () => {
       await logout()
     } finally {
       authHttp.defaults.adapter = originalAdapter
-      runtime.apiMode = originalMode
     }
 
     expect(seen).toEqual([undefined])

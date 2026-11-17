@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
+import { loginAs, stubAuthBackend } from './support/auth'
 
 /**
  * 请假审批第二批：详情 / 同意 / 驳回 / 撤回 / 已办 的界面准备测试。
  *
  * **测试替身说明**：第二批接口后端尚未实现。替身只存在于本文件（Playwright `page.route`），
- * 产品代码没有任何 mock 分支；真实模式下这些调用会拿到 404，页面必须如实显示「接口尚未接通」。
+ * 产品代码没有任何 mock 分支；这些调用会拿到 404，页面必须如实显示「接口尚未接通」。
+ * 登录同样由替身扮演（`support/auth.ts`）：前端已删除运行时 Mock 模式。
  *
  * **页面形态（已改成「左卡片列表 + 右详情面板」，不再有「查看」按钮与抽屉）**：
  * - 列表加载后**自动选中第一行**并在右栏请求详情，所以右栏内容不需要点击就会出现；
@@ -92,13 +94,6 @@ const secondRow = {
   taskCreatedAt: '2026-11-06T18:00:00+08:00',
 }
 
-async function login(page: Page) {
-  await page.goto('/login')
-  await page.getByTestId('demo-E003').click()
-  await page.getByRole('button', { name: '登录' }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
-}
-
 async function openApprovalTab(page: Page, tab: '待我审批' | '我的申请' | '我已审批') {
   await page.locator('.oa-sider__menu li.ant-menu-item:has-text("审批中心")').first().click()
   await expect(page).toHaveURL((url) => url.pathname.startsWith('/approvals/'))
@@ -119,8 +114,9 @@ function actionDialog(page: Page) {
   return page.locator('.ant-modal-content')
 }
 
-/** 默认替身：拦掉所有请假/审批接口，避免 Mock 模式下请求被代理打到真实后端而触发登出 */
+/** 默认替身：拦掉所有请假/审批接口，避免请求被代理打到真实后端而触发认证恢复 */
 test.beforeEach(async ({ page }) => {
+  await stubAuthBackend(page)
   await page.route(TASKS_URL, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }))
   await page.route(MINE_URL, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }))
   await page.route(DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
@@ -130,7 +126,7 @@ test('我已审批：渲染真实已办行，且「我的办理」与「申请�
   await page.route(TASKS_URL, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({ ...EMPTY_PAGE, total: 1, records: [doneRow] }) }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '我已审批')
 
   // 左栏卡片：已办行的假别 + 时长 + 事由
@@ -156,7 +152,7 @@ test('我已审批：渲染真实已办行，且「我的办理」与「申请�
 
 test('我已审批：接口未接通时如实提示，不摆演示数据', async ({ page }) => {
   await page.route(TASKS_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我已审批')
 
   await expect(page.getByText('已办接口尚未接通')).toBeVisible()
@@ -168,7 +164,7 @@ test('详情接口未接通：右栏如实说明，并明确历史与动作不�
   await page.route(TASKS_URL, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({ ...EMPTY_PAGE, total: 1, records: [todoRow] }) }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   // 列表加载后自动选中第一行并请求详情，不需要再点「查看」
   await openWithCards(page, '待我审批')
 
@@ -201,7 +197,7 @@ test('详情接通：渲染审批历史时间线', async ({ page }) => {
       }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
 
   // 流程轨道是自绘的（没有 .ant-timeline），收窄到 testid 后按步骤断言：
@@ -246,7 +242,7 @@ test('我已审批（办结）：结束条是独立 div「流程已结束 · 已
       }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '我已审批')
 
   const process = page.getByTestId('approval-process')
@@ -280,7 +276,7 @@ test('左栏点第二张卡片：右栏切到该行，并按该行的 applicatio
     detailUrls.push(r.request().url())
     return r.fulfill(failed(404, 'NOT_FOUND', '不存在'))
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '待我审批')
 
   const cards = page.getByTestId('approval-card')
@@ -320,7 +316,7 @@ test('分页回退：末页变空但 total > 0 时自动回退到有数据的页
       body: fulfilled({ page: current, size: 10, total: shrunk ? 10 : 11, records }),
     })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '待我审批')
 
   const cards = page.getByTestId('approval-card')
@@ -361,7 +357,7 @@ test('同意：意见选填，留空也能提交，且成功后重新读取列�
     completeBody = r.request().postDataJSON()
     return r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(null) })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
   const before = listCalls
   await page.getByTestId('approval-detail').getByRole('button', { name: /同\s*意/ }).click()
@@ -385,7 +381,7 @@ test('驳回：意见必填，空白被拦下且不发起请求', async ({ page 
     completeCalls += 1
     return r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(null) })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
   await page.getByTestId('approval-detail').getByRole('button', { name: /驳\s*回/ }).click()
 
@@ -409,7 +405,7 @@ test('驳回：填写意见后提交，请求体带 comment', async ({ page }) =
     completeBody = r.request().postDataJSON()
     return r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(null) })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
   await page.getByTestId('approval-detail').getByRole('button', { name: /驳\s*回/ }).click()
 
@@ -426,7 +422,7 @@ test('办理接口未接通：如实提示，不谎报操作成功', async ({ pa
     r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({ ...EMPTY_PAGE, total: 1, records: [todoRow] }) }),
   )
   await page.route(COMPLETE_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
   await page.getByTestId('approval-detail').getByRole('button', { name: /同\s*意/ }).click()
   await actionDialog(page).getByRole('button', { name: /同\s*意/ }).click()
@@ -442,7 +438,7 @@ test('状态竞争（409）：提示并刷新，不自行推断最终状态', as
     return r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({ ...EMPTY_PAGE, total: 1, records: [todoRow] }) })
   })
   await page.route(COMPLETE_URL, (r) => r.fulfill(failed(409, 'TASK_ALREADY_PROCESSED', '任务已被处理')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '待我审批')
   const before = listCalls
   await page.getByTestId('approval-detail').getByRole('button', { name: /同\s*意/ }).click()
@@ -479,7 +475,7 @@ test('撤回：二次确认后提交，成功后列表与右栏一起刷新', as
     withdrawn = true
     return r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(null) })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '我的申请')
   // 自动选中第一行时已经请求过一次详情
   await expect.poll(() => detailCalls).toBeGreaterThan(0)
@@ -517,7 +513,7 @@ test('撤回接口未接通：如实提示，不谎报撤回成功', async ({ pa
     }),
   )
   await page.route(WITHDRAW_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '我的申请')
   await page.getByTestId('approval-detail').getByRole('button', { name: '撤回申请' }).click()
   await page.locator('.ant-modal-confirm-btns').getByRole('button', { name: '确认撤回' }).click()
@@ -534,7 +530,7 @@ test('无 allowedActions 时不渲染任何操作按钮', async ({ page }) => {
       body: fulfilled({ ...EMPTY_PAGE, total: 1, records: [{ ...todoRow, taskId: null, taskCreatedAt: null, allowedActions: [] }] }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openWithCards(page, '我的申请')
 
   const detail = page.getByTestId('approval-detail')

@@ -2,7 +2,6 @@
 import { onMounted, reactive, ref } from 'vue'
 import { getDepartmentTree, getEmployee, getEmployees } from '../../api/organization'
 import type { DepartmentNode, Employee } from '../../types/organization'
-import { runtime } from '../../utils/runtime'
 
 const loading = ref(false)
 const detailLoading = ref(false)
@@ -50,7 +49,7 @@ onMounted(async () => {
 
 <template>
   <section>
-    <div class="page-heading"><div><h1>员工管理</h1><p>按员工姓名和所属部门查询在职员工</p></div><el-tag v-if="runtime.apiMode === 'mock'" type="warning">15 人 Mock 数据</el-tag></div>
+    <div class="page-heading"><div><h1>员工管理</h1><p>按员工姓名和所属部门查询在职员工</p></div></div>
     <el-card shadow="never">
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item label="员工姓名"><el-input v-model="query.name" clearable placeholder="请输入姓名" /></el-form-item>

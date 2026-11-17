@@ -5,7 +5,7 @@
  * 数据通路（本批次唯一接真实接口的页面，必须走已有 API 层，不自造 mock）：
  *   - `getDepartmentTree()`                                → 部门树
  *   - `getEmployees({ page, size, name, departmentCode })` → 员工分页
- * Mock 模式下由接口层返回演示数据；真实模式走 `/api/v1/*`。
+ * 数据一律走 `/api/v1/*`。
  * 因此本页四条状态（加载中 / 异常 / 空数据 / 权限不足）都有真实代码路径。
  *
  * 两条业务红线：
@@ -24,7 +24,6 @@ import OaPageHero from '../../components/OaPageHero.vue'
 import OaPanelCard from '../../components/OaPanelCard.vue'
 import { oaFont, oaPaginationDefaults } from '../../theme'
 import type { DepartmentNode, Employee } from '../../types/organization'
-import { runtime } from '../../utils/runtime'
 
 /** 虚拟根节点 key：代表「全部」，与真实部门的 `dept-<id>` 区分开 */
 const ALL_DEPARTMENTS_KEY = 'dept-all'
@@ -338,14 +337,6 @@ function employmentColor(status: string): 'success' | 'default' {
 <template>
   <div class="contacts-page" :style="pageStyle">
     <OaPageHero title="组织通讯录" subtitle="按部门查看组织成员与联系方式" />
-
-    <!-- Mock 模式：数据由接口层返回演示数据，明确标注，避免被当成真实组织数据 -->
-    <a-alert
-      v-if="runtime.apiMode === 'mock'"
-      type="info"
-      show-icon
-      message="当前为 Mock 演示模式，通讯录展示的是接口层返回的演示数据。"
-    />
 
     <!-- 权限不足：接口返回 403（所有登录用户默认可访问本页，此分支对应后端将来按部门收紧可见范围） -->
     <a-result

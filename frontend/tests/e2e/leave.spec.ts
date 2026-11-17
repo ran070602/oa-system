@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { loginAs, stubAuthBackend } from './support/auth'
 
 /**
  * 请假审批 V1 前端交互测试。
@@ -6,6 +7,9 @@ import { expect, test, type Page } from '@playwright/test'
  * **测试替身说明**：后端目前还没有实现请假接口，这里用 Playwright 的 `page.route()`
  * 在网络层做替身 —— 替身只存在于本测试文件，产品代码里**没有任何 mock 分支**。
  * 这样既能验证前端逻辑，又不会让演示数据有机会伪装成真实业务结果。
+ *
+ * 登录同样由替身扮演（`support/auth.ts`）：前端已删除运行时 Mock 模式，
+ * 浏览器用例必须在网络层回答 `/api/v1/auth/*`。
  */
 
 // 用正则而不是 glob：`**/...applications?*` 里的 `?` 在 glob 中表示「任意单字符」，
@@ -33,13 +37,6 @@ function futureDate(offsetDays: number): string {
   const d = new Date(Date.now() + offsetDays * 24 * 60 * 60 * 1000)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
-async function login(page: Page) {
-  await page.goto('/login')
-  await page.getByTestId('demo-E003').click()
-  await page.getByRole('button', { name: '登录' }).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
 }
 
 async function fillPicker(page: Page, placeholder: string, value: string) {
@@ -70,9 +67,8 @@ async function stubPreview(page: Page) {
 }
 
 /**
- * 登录后**必须用 SPA 导航**，不能用 `page.goto()`：
- * Mock 模式下页面整页刷新会因为没有 HttpOnly Cookie 而回到登录页
- * （既有用例「Mock 模式刷新后因没有 HttpOnly Cookie 回到登录页」就是这个行为）。
+ * 登录后统一用页面内（SPA）导航，不用 `page.goto()`：
+ * 整页刷新会重建侧栏与页面状态，断言时机不稳定。
  */
 async function openSidebar(page: Page, label: string) {
   await page.locator(`.oa-sider__menu li.ant-menu-item:has-text("${label}")`).first().click()
@@ -96,11 +92,12 @@ async function openApprovalTab(page: Page, tab: '待我审批' | '我的申请' 
 /**
  * 默认替身：把所有请假 / 待办接口都拦住。
  *
- * 不拦的话，Mock 模式下这些请求会被 Vite 代理打到**真实后端**，真实后端对未实现的路径
- * 返回 401 → 前端触发刷新 → 刷新也失败 → 直接登出，页面跳回登录页，被测逻辑根本跑不到。
+ * 不拦的话，这些请求会被 Vite 代理打到**真实后端**：未实现的路径返回 401，
+ * 前端会进入认证恢复流程，被测页面根本不会停留在预期状态。
  * 用例内后注册的路由优先级更高，可以覆盖这里的默认值。
  */
 test.beforeEach(async ({ page }) => {
+  await stubAuthBackend(page)
   await page.route(TASKS_URL, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }),
   )
@@ -119,7 +116,7 @@ test('表单校验：空表单提交被拦下，且不发任何请求', async ({
     return route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({}) })
   })
   await stubPreview(page)
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
 
   await page.getByRole('button', { name: '提交申请' }).click()
@@ -133,7 +130,7 @@ test('表单校验：空表单提交被拦下，且不发任何请求', async ({
 
 test('表单校验：结束时间不晚于开始时间时报错', async ({ page }) => {
   await stubPreview(page)
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
 
   await page.getByText('事假', { exact: true }).click()
@@ -147,7 +144,7 @@ test('表单校验：结束时间不晚于开始时间时报错', async ({ page 
 
 test('事由按 Unicode 码点计数：超过 500 字时给出提示', async ({ page }) => {
   await stubPreview(page)
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
 
   const textarea = page.getByPlaceholder('请说明请假原因')
@@ -170,7 +167,7 @@ test('提交成功：显示服务端返回的申请编号', async ({ page }) => 
       body: fulfilled({ applicationId: 'APP-2026-0001', submittedAt: '2026-11-06T10:00:00+08:00' }),
     })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -185,7 +182,7 @@ test('提交遇到时段重叠（409）：表单级提示且已填内容保留',
   await page.route(SUBMIT_URL, (route) =>
     route.fulfill(failed(409, 'LEAVE_TIME_OVERLAP', '与已有申请重叠')),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -202,7 +199,7 @@ test('提交遇到时段重叠（409）：表单级提示且已填内容保留',
 test('提交遇到网络中断：提示结果未知，绝不显示提交成功', async ({ page }) => {
   await stubPreview(page)
   await page.route(SUBMIT_URL, (route) => route.abort('failed'))
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -216,7 +213,7 @@ test('提交遇到网络中断：提示结果未知，绝不显示提交成功',
 test('提交遇到 403：显示无权限提示', async ({ page }) => {
   await stubPreview(page)
   await page.route(SUBMIT_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -237,7 +234,7 @@ test('防重复提交：提交进行中按钮禁用，只发出一次请求', as
       body: fulfilled({ applicationId: 'APP-1', submittedAt: '2026-11-06T10:00:00+08:00' }),
     })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -252,7 +249,7 @@ test('防重复提交：提交进行中按钮禁用，只发出一次请求', as
 
 test('预计审批路径：标注「预计」并说明不等于提交结果', async ({ page }) => {
   await stubPreview(page)
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -263,7 +260,7 @@ test('预计审批路径：标注「预计」并说明不等于提交结果', as
 
 test('预计路径接口未接通（404）：如实说明而不是编造节点', async ({ page }) => {
   await page.route(PREVIEW_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
-  await login(page)
+  await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
 
@@ -304,7 +301,7 @@ test('我的申请：渲染服务端返回的真实行，状态文案取自契�
       }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
   // 改版后左栏是卡片、右栏同时展示同一行详情，两边会出现同名文本（「事假」「72 小时」「一级审批」…），
@@ -340,7 +337,7 @@ test('我的申请：空数据展示明确空态', async ({ page }) => {
       body: fulfilled({ page: 1, size: 10, total: 0, records: [] }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
   await expect(page.getByText('还没有发起过请假申请')).toBeVisible()
@@ -348,7 +345,7 @@ test('我的申请：空数据展示明确空态', async ({ page }) => {
 
 test('我的申请：接口未接通（404）时如实标识，不显示演示数据', async ({ page }) => {
   await page.route(MINE_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
   await expect(page.getByText('请假接口尚未接通')).toBeVisible()
@@ -356,7 +353,7 @@ test('我的申请：接口未接通（404）时如实标识，不显示演示�
 
 test('我的申请：403 显示无权限', async ({ page }) => {
   await page.route(MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
   await expect(page.getByText('没有权限查看')).toBeVisible()
@@ -393,7 +390,7 @@ test('待我处理：渲染真实任务，applicationId 与 taskId 同时保留'
       }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '待我审批')
 
   // 左栏卡片（不再有「查看」按钮）
@@ -419,7 +416,7 @@ test('待我处理：空数据展示明确空态', async ({ page }) => {
       body: fulfilled({ page: 1, size: 10, total: 0, records: [] }),
     }),
   )
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '待我审批')
 
   await expect(page.getByText('当前没有待处理的申请')).toBeVisible()
@@ -434,7 +431,7 @@ test('我已审批：已接入真实接口（第二批），空数据展示明�
     taskUrls.push(route.request().url())
     return route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) })
   })
-  await login(page)
+  await loginAs(page, 'E003')
   await openApprovalTab(page, '我已审批')
 
   await expect(page.getByText('还没有处理过审批')).toBeVisible()

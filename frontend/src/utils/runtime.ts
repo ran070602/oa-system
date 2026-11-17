@@ -1,29 +1,10 @@
-export type ApiMode = 'mock' | 'real'
-
-interface RuntimeSource {
-  dev: boolean
-  prod: boolean
-  apiMode?: string
-  demoAccounts?: string
-  apiBaseUrl?: string
-  demoPassword?: string
+/**
+ * 运行时配置。
+ *
+ * 前端只调用真实后端接口：`/api` 由 Vite 代理到 `OA_API_PROXY_TARGET`
+ * （默认 `http://127.0.0.1:8080`）。仓库不再提供运行时 Mock 模式，
+ * 浏览器用例里的后端替身只存在于测试文件（`tests/e2e/support/auth.ts`）。
+ */
+export const runtime = {
+  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || '/api',
 }
-
-export function resolveRuntimeConfig(source: RuntimeSource) {
-  const mockAllowed = source.dev && !source.prod
-  return {
-    apiMode: mockAllowed && source.apiMode === 'mock' ? 'mock' as const : 'real' as const,
-    showDemoAccounts: mockAllowed && source.apiMode === 'mock' && source.demoAccounts === 'true',
-    apiBaseUrl: source.apiBaseUrl || '/api',
-    demoPassword: mockAllowed ? source.demoPassword || '' : '',
-  }
-}
-
-export const runtime = resolveRuntimeConfig({
-  dev: import.meta.env.DEV,
-  prod: import.meta.env.PROD,
-  apiMode: import.meta.env.VITE_API_MODE,
-  demoAccounts: import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS,
-  apiBaseUrl: import.meta.env.VITE_API_BASE_URL,
-  demoPassword: import.meta.env.VITE_DEMO_PASSWORD,
-})

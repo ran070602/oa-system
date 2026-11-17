@@ -13,7 +13,6 @@ import {
   UserOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
-import { runtime } from '../utils/runtime'
 import { visibleNavigation } from '../router/navigation'
 import { oaLayout, oaShell, oaSiderMenuTheme } from '../theme'
 
@@ -143,7 +142,6 @@ async function logout() {
             <MenuFoldOutlined v-else />
           </button>
           <span class="oa-header__title">{{ pageTitle }}</span>
-          <a-tag v-if="runtime.apiMode === 'mock'" color="warning" class="oa-header__mode">Mock 模式</a-tag>
         </div>
 
         <div class="oa-header__search" role="search">
@@ -245,7 +243,6 @@ async function logout() {
 
 .oa-header__left { display: flex; flex: none; align-items: center; gap: 10px; }
 .oa-header__title { font-size: 15px; font-weight: 600; color: var(--oa-text-strong); }
-.oa-header__mode { margin: 0; }
 
 .oa-header__search {
   display: flex;

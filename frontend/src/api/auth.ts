@@ -1,24 +1,16 @@
 import type { CurrentUser, LoginRequest, LoginResult } from '../types/auth'
-import { runtime } from '../utils/runtime'
 import { authGetData, authPostData } from './http'
-import { mockLogin, mockLogout, mockMe, mockRefresh } from '../mocks/auth'
 
 export function login(request: LoginRequest): Promise<LoginResult> {
-  return runtime.apiMode === 'mock'
-    ? mockLogin(request)
-    : authPostData('/v1/auth/login', request)
+  return authPostData('/v1/auth/login', request)
 }
 
 export function refresh(): Promise<LoginResult> {
-  return runtime.apiMode === 'mock'
-    ? mockRefresh()
-    : withCrossTabRefreshLock(() => authPostData('/v1/auth/refresh'))
+  return withCrossTabRefreshLock(() => authPostData('/v1/auth/refresh'))
 }
 
 export function getCurrentUser(token: string): Promise<CurrentUser> {
-  return runtime.apiMode === 'mock'
-    ? mockMe(token)
-    : authGetData('/v1/auth/me', { headers: { Authorization: `Bearer ${token}` } })
+  return authGetData('/v1/auth/me', { headers: { Authorization: `Bearer ${token}` } })
 }
 
 /**
@@ -34,7 +26,6 @@ export function getCurrentUser(token: string): Promise<CurrentUser> {
  * 认证端点放行 Bearer 的任何补丁。
  */
 export function logout(): Promise<void> {
-  if (runtime.apiMode === 'mock') return mockLogout()
   return authPostData('/v1/auth/logout')
 }
 

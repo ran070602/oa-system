@@ -4,8 +4,6 @@ import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules, InputInstance } from 'element-plus'
 import { Lock, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '../../stores/auth'
-import { demoAccounts, type DemoAccount } from '../../mocks/accounts'
-import { runtime } from '../../utils/runtime'
 import { ApiError } from '../../api/http'
 
 const route = useRoute()
@@ -18,14 +16,6 @@ const form = reactive({ loginName: '', password: '' })
 const rules: FormRules = {
   loginName: [{ required: true, message: '请输入登录账号', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }],
-}
-
-async function selectAccount(account: DemoAccount) {
-  form.loginName = account.loginName
-  form.password = runtime.demoPassword
-  errorMessage.value = ''
-  await nextTick()
-  passwordInput.value?.focus()
 }
 
 async function submit() {
@@ -70,13 +60,6 @@ function loginErrorMessage(error: unknown) {
           <el-form-item label="密码" prop="password"><el-input ref="passwordInput" v-model="form.password" type="password" show-password autocomplete="current-password" placeholder="请输入密码" :prefix-icon="Lock" @keyup.enter="submit" /></el-form-item>
           <el-button type="primary" native-type="submit" :loading="auth.submitting" class="login-button">登录</el-button>
         </el-form>
-        <div v-if="runtime.showDemoAccounts" class="demo-accounts" data-testid="demo-accounts">
-          <div class="demo-heading"><span>开发环境快捷账号</span></div>
-          <button v-for="account in demoAccounts" :key="account.employeeNo" type="button" class="demo-account" :data-testid="`demo-${account.employeeNo}`" @click="selectAccount(account)">
-            <span><strong>{{ account.label }}</strong><small>{{ account.employeeNo }}</small></span><code>{{ account.loginName }}</code>
-          </button>
-          <p>点击后会填入账号和仅供 Mock 使用的公开演示密码。</p>
-        </div>
       </div>
     </section>
   </main>

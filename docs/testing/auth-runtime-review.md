@@ -17,11 +17,9 @@ $env:OA_ATTACHMENT_DIR = Join-Path $env:LOCALAPPDATA 'OA-System/test-attachments
 mvn -B -ntp '-DskipTests' '-Dspring-boot.run.profiles=local,leave,travel' '-Dspring-boot.run.arguments=--server.port=8080' spring-boot:run
 ```
 
-另开 PowerShell，在前端工作区的 `frontend` 目录设置进程环境变量后启动。现有 `.env.development` 配置 Mock，优先级高于 `.env.local`，因此需要显式设置真实模式：
+另开 PowerShell，在前端 `frontend` 目录直接启动即可：前端固定调用真实接口，`/api` 由 Vite 代理到后端（默认 `http://127.0.0.1:8080`，可用 `OA_API_PROXY_TARGET` 覆盖）：
 
 ```powershell
-$env:VITE_API_MODE = 'real'
-$env:VITE_ENABLE_DEMO_ACCOUNTS = 'false'
 $env:OA_API_PROXY_TARGET = 'http://127.0.0.1:8080'
 npm.cmd run dev -- --host localhost --port 5173 --strictPort
 ```
