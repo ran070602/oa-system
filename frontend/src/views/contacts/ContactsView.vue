@@ -2,28 +2,32 @@
 /**
  * 组织通讯录（`/contacts`）——页头 + 三栏（组织架构 / 员工列表 / 员工信息与沟通）。
  *
- * 数据通路（本批次唯一接真实接口的页面，必须走已有 API 层，不自造 mock）：
- *   - `getDepartmentTree()`                                → 部门树
- *   - `getEmployees({ page, size, name, departmentCode })` → 员工分页
- * 数据一律走 `/api/v1/*`。
+ * 数据通路（只走真实接口，接口层不放演示数据，与 api/leave.ts、api/travel.ts 同口径）：
+ *   - `getDepartmentTree()`                    → 部门树（复用现有接口）
+ *   - `getContacts({ page, size, search, departmentCode })` → 在职员工分页
+ *   - `getContact(id)`                         → 选中员工的详情（离职/不存在为 404）
  * 因此本页四条状态（加载中 / 异常 / 空数据 / 权限不足）都有真实代码路径。
  *
  * 两条业务红线：
- *   1. 联系方式不编造：`Employee` 只有员工编号、部门、岗位、在职状态，**没有电话与邮箱**，
- *      右栏一律显示「未提供」并说明原因，不做任何演示数据填充。
+ *   1. 联系方式不编造：电话 / 邮箱以接口返回为准，`null` 一律显示「未填写」，
+ *      不做任何演示数据填充、也不从别处推断。
  *   2. 消息功能属于「待开发」：输入框与「发送」按钮保持 `disabled`，并用 `a-alert`
  *      明确标注「消息功能开发中」，不渲染成可发送的样子。
+ *
+ * 契约要点（`organization-contacts-v1.md`）：
+ *   - `search` 匹配**姓名或工号**；`departmentCode` 省略=全公司，指定部门**只含直属员工**；
+ *   - 接口只返回**在职**员工，所以「在职状态」不会来自响应字段（详见模板内注释）。
  *
  * 权限：`/contacts` 路由只要求登录（`meta.requiresAuth`），所以所有登录用户都能访问本页；
  * 若后端将来按部门 / 角色收紧可见范围并返回 403，走「权限不足」分支，不渲染任何数据。
  */
 import { computed, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
 import { ApiError } from '../../api/http'
-import { getDepartmentTree, getEmployees } from '../../api/organization'
+import { getContact, getContacts, getDepartmentTree } from '../../api/organization'
 import OaPageHero from '../../components/OaPageHero.vue'
 import OaPanelCard from '../../components/OaPanelCard.vue'
 import { oaFont, oaPaginationDefaults } from '../../theme'
-import type { DepartmentNode, Employee } from '../../types/organization'
+import type { ContactEmployee, DepartmentNode } from '../../types/organization'
 
 /** 虚拟根节点 key：代表「全部」，与真实部门的 `dept-<id>` 区分开 */
 const ALL_DEPARTMENTS_KEY = 'dept-all'
@@ -68,7 +72,7 @@ const selectedTreeKeys = ref<(string | number)[]>([ALL_DEPARTMENTS_KEY])
 // ---- 中栏：员工列表 ----
 const listLoading = ref(false)
 const listError = ref<string | null>(null)
-const employees = ref<Employee[]>([])
+const contacts = ref<ContactEmployee[]>([])
 const listTotal = ref(0)
 const listPage = ref(1)
 const keyword = ref('')
@@ -81,8 +85,14 @@ const selectedEmployeeId = ref<number | null>(null)
 /** 接口返回 403：整页只显示权限说明，不渲染部门与员工数据 */
 const permissionDenied = ref(false)
 
-const selectedEmployee = computed<Employee | null>(
-  () => employees.value.find((item) => item.id === selectedEmployeeId.value) ?? null,
+// ---- 右栏：选中员工详情（声明放在使用之前，避免 TDZ） ----
+const contactDetail = ref<ContactEmployee | null>(null)
+const detailLoading = ref(false)
+const detailNotice = ref('')
+let detailRequestSeq = 0
+
+const listContact = computed<ContactEmployee | null>(
+  () => contacts.value.find((item) => item.id === selectedEmployeeId.value) ?? null,
 )
 
 /** 左栏标题右侧的部门数（不含「全部」虚拟根节点） */
@@ -131,7 +141,8 @@ function toTreeNode(node: DepartmentNode): DepartmentTreeNode {
     key: `dept-${node.id}`,
     name: node.name,
     title: typeof node.employeeCount === 'number' ? `${node.name} (${node.employeeCount})` : node.name,
-    code: node.code,
+    // 真实接口返回 deptCode；Mock 与存量页面用的是旧字段名 code，这里在边界处归一
+    code: node.deptCode ?? node.code,
   }
   const children = node.children?.map(toTreeNode)
   if (children?.length) result.children = children
@@ -218,43 +229,91 @@ async function loadDepartmentTree(): Promise<void> {
   }
 }
 
-async function loadEmployees(): Promise<void> {
+async function loadContacts(): Promise<void> {
   const requestSeq = ++listRequestSeq
   listLoading.value = true
   listError.value = null
 
   try {
-    const result = await getEmployees({
+    const result = await getContacts({
       page: listPage.value,
       size: EMPLOYEE_PAGE_SIZE,
-      name: keyword.value.trim() || undefined,
+      // 契约：search 同时匹配姓名与工号（不是员工管理接口的 name）
+      search: keyword.value.trim() || undefined,
       departmentCode: activeDepartmentCode.value ?? undefined,
     })
     if (disposed || requestSeq !== listRequestSeq) return
     const records = Array.isArray(result.records) ? result.records : []
-    employees.value = records
+    contacts.value = records
     listTotal.value = typeof result.total === 'number' ? result.total : records.length
     syncSelection()
   } catch (error) {
     if (disposed || requestSeq !== listRequestSeq) return
-    employees.value = []
+    contacts.value = []
     listTotal.value = 0
     selectedEmployeeId.value = null
-    listError.value = describeError(error, '员工列表加载')
+    clearContactDetail()
+    detailRequestSeq += 1
+    listError.value = describeError(error, '通讯录加载')
   } finally {
     if (!disposed && requestSeq === listRequestSeq) listLoading.value = false
   }
 }
 
+/**
+ * 右栏展示对象。
+ *
+ * 列表接口已经返回了全部展示字段，详情接口用于「拿到最新一条 + 处理离职 404」：
+ * 详情未到达或失败时退回列表行（避免选中瞬间右栏空一下），两者都没有才是 null。
+ */
+const selectedEmployee = computed<ContactEmployee | null>(() => {
+  const detail = contactDetail.value
+  if (detail && detail.id === selectedEmployeeId.value) return detail
+  return listContact.value
+})
+
 /** 选中的员工不在新一页数据里时回退到第一条，避免右栏停留在「上一页的人」 */
 function syncSelection() {
-  if (employees.value.some((item) => item.id === selectedEmployeeId.value)) return
-  const first = employees.value[0]
+  if (contacts.value.some((item) => item.id === selectedEmployeeId.value)) return
+  const first = contacts.value[0]
   selectedEmployeeId.value = first ? first.id : null
+  if (first) void loadContactDetail(first.id)
+  else clearContactDetail()
+}
+
+function clearContactDetail() {
+  contactDetail.value = null
+  detailNotice.value = ''
+}
+
+/**
+ * 取选中员工的详情。
+ * 契约：离职或不存在返回 404 —— 这种情况**如实说明**，不回退去用列表里可能已过期的行。
+ */
+async function loadContactDetail(id: number) {
+  const requestSeq = ++detailRequestSeq
+  detailLoading.value = true
+  detailNotice.value = ''
+  contactDetail.value = null
+  try {
+    const data = await getContact(id)
+    if (disposed || requestSeq !== detailRequestSeq) return
+    contactDetail.value = data
+  } catch (error) {
+    if (disposed || requestSeq !== detailRequestSeq) return
+    if (error instanceof ApiError && error.status === 404) {
+      detailNotice.value = '该员工已离职或不存在，无法查看通讯录信息。'
+    } else {
+      detailNotice.value = describeError(error, '员工详情加载')
+    }
+  } finally {
+    if (!disposed && requestSeq === detailRequestSeq) detailLoading.value = false
+  }
 }
 
 function selectEmployee(id: number) {
   selectedEmployeeId.value = id
+  void loadContactDetail(id)
 }
 
 function onDepartmentSelect(selectedKeys: (string | number)[]) {
@@ -269,7 +328,7 @@ function onDepartmentSelect(selectedKeys: (string | number)[]) {
   activeDepartmentCode.value = node.code
   activeDepartmentName.value = node.name
   listPage.value = 1
-  void loadEmployees()
+  void loadContacts()
 }
 
 function clearSearchTimer() {
@@ -283,12 +342,12 @@ function clearSearchTimer() {
 function onSearchSubmit() {
   clearSearchTimer()
   listPage.value = 1
-  void loadEmployees()
+  void loadContacts()
 }
 
 function onPageChange(nextPage: number) {
   listPage.value = nextPage
-  void loadEmployees()
+  void loadContacts()
 }
 
 /** 部门树失败时的整页重试：先回到「全部」，保证树与列表的筛选条件一致 */
@@ -296,7 +355,7 @@ function retryAll() {
   resetToAllDepartments()
   listPage.value = 1
   void loadDepartmentTree()
-  void loadEmployees()
+  void loadContacts()
 }
 
 watch(keyword, () => {
@@ -304,33 +363,23 @@ watch(keyword, () => {
   searchTimer = setTimeout(() => {
     searchTimer = null
     listPage.value = 1
-    void loadEmployees()
+    void loadContacts()
   }, SEARCH_DEBOUNCE_MS)
 })
 
 onBeforeUnmount(() => {
+  detailRequestSeq += 1
   disposed = true
   clearSearchTimer()
 })
 
 void loadDepartmentTree()
-void loadEmployees()
+void loadContacts()
 
 /** 头像圈显示姓氏：中文取首字，拉丁字母转大写 */
 function avatarText(name: string): string {
   const trimmed = name.trim()
   return trimmed ? trimmed.slice(0, 1).toUpperCase() : '?'
-}
-
-/** 后端返回未知状态时不崩溃、不误判为「在职」 */
-function employmentLabel(status: string): string {
-  if (status === 'ACTIVE') return '在职'
-  if (status === 'INACTIVE') return '已离职'
-  return '未知状态'
-}
-
-function employmentColor(status: string): 'success' | 'default' {
-  return status === 'ACTIVE' ? 'success' : 'default'
 }
 </script>
 
@@ -386,7 +435,7 @@ function employmentColor(status: string): 'success' | 'default' {
         <template #extra>{{ activeDepartmentName }} · 共 {{ listTotal }} 人</template>
         <a-input-search
           v-model:value="keyword"
-          placeholder="输入姓名搜索"
+          placeholder="输入姓名或工号搜索"
           allow-clear
           @search="onSearchSubmit"
         />
@@ -399,13 +448,13 @@ function employmentColor(status: string): 'success' | 'default' {
             :sub-title="listError"
           >
             <template #extra>
-              <a-button @click="loadEmployees">重试</a-button>
+              <a-button @click="loadContacts">重试</a-button>
             </template>
           </a-result>
           <!-- 加载中与空数据互斥：上面是 v-if / v-else-if 链 -->
-          <a-empty v-else-if="!employees.length" description="没有找到匹配的员工" />
+          <a-empty v-else-if="!contacts.length" description="没有找到匹配的员工" />
           <ul v-else class="employee-list">
-            <li v-for="employee in employees" :key="employee.id">
+            <li v-for="employee in contacts" :key="employee.id">
               <button
                 type="button"
                 class="employee-item"
@@ -418,7 +467,7 @@ function employmentColor(status: string): 'success' | 'default' {
                 </a-avatar>
                 <span class="employee-item__meta">
                   <span class="employee-item__name">{{ employee.name }}</span>
-                  <span class="employee-item__position">{{ employee.positionName }}</span>
+                  <span class="employee-item__position">{{ employee.positionName || '未填写' }}</span>
                 </span>
               </button>
             </li>
@@ -442,6 +491,23 @@ function employmentColor(status: string): 'success' | 'default' {
         <template #icon><IdcardOutlined /></template>
         <div class="contacts-column__body">
           <template v-if="selectedEmployee">
+            <!--
+              详情接口 404（离职 / 不存在）或加载失败时：只给说明，**不展示列表里可能已过期的资料**，
+              避免把「已经离职的同事」当成在职员工展示出来。
+            -->
+            <a-alert
+              v-if="detailNotice"
+              class="profile__notice"
+              type="warning"
+              show-icon
+              message="无法显示该同事的通讯录信息"
+              :description="detailNotice"
+            />
+            <a-descriptions v-else-if="detailLoading && !listContact" :column="1" size="small">
+              <a-descriptions-item label="加载中">正在获取员工信息…</a-descriptions-item>
+            </a-descriptions>
+
+            <template v-else>
             <div class="profile">
               <a-avatar :size="64" class="profile__avatar">
                 {{ avatarText(selectedEmployee.name) }}
@@ -449,7 +515,7 @@ function employmentColor(status: string): 'success' | 'default' {
               <div class="profile__text">
                 <h2 class="profile__name">{{ selectedEmployee.name }}</h2>
                 <p class="profile__meta">
-                  {{ selectedEmployee.departmentName }} · {{ selectedEmployee.positionName }}
+                  {{ selectedEmployee.departmentName }} · {{ selectedEmployee.positionName || '未填写' }}
                 </p>
               </div>
             </div>
@@ -462,28 +528,32 @@ function employmentColor(status: string): 'success' | 'default' {
                 {{ selectedEmployee.departmentName }}
               </a-descriptions-item>
               <a-descriptions-item label="岗位">
-                {{ selectedEmployee.positionName }}
+                {{ selectedEmployee.positionName || '未填写' }}
               </a-descriptions-item>
+              <!--
+                契约只返回**在职**员工（离职员工查详情是 404），响应里没有状态字段，
+                所以这里固定展示「在职」，不去读一个不存在的字段、也不推断离职态。
+              -->
               <a-descriptions-item label="在职状态">
-                <a-tag :color="employmentColor(selectedEmployee.employmentStatus)">
-                  {{ employmentLabel(selectedEmployee.employmentStatus) }}
-                </a-tag>
+                <a-tag color="success">在职</a-tag>
               </a-descriptions-item>
             </a-descriptions>
 
-            <!-- 联系方式：`Employee` 类型没有电话 / 邮箱字段，只显示「未提供」，不编造数据 -->
+            <!-- 联系方式：一律以接口返回为准；null 显示「未填写」，不编造、不从别处推断 -->
             <a-divider orientation="left" class="profile__divider">
               <PhoneOutlined /> 联系方式
             </a-divider>
             <a-descriptions :column="1" size="small">
               <a-descriptions-item label="电话">
-                <span class="contacts-muted">未提供</span>
+                <span v-if="selectedEmployee.phone" class="contacts-value">{{ selectedEmployee.phone }}</span>
+                <span v-else class="contacts-muted">未填写</span>
               </a-descriptions-item>
               <a-descriptions-item label="邮箱">
-                <span class="contacts-muted">未提供</span>
+                <span v-if="selectedEmployee.email" class="contacts-value">{{ selectedEmployee.email }}</span>
+                <span v-else class="contacts-muted">未填写</span>
               </a-descriptions-item>
             </a-descriptions>
-            <p class="contacts-hint">员工数据接口暂未返回电话与邮箱字段，接入后会在此展示。</p>
+            <p class="contacts-hint">「未填写」表示该同事尚未登记联系方式，可线下联系或请其在个人中心补充。</p>
 
             <!-- 沟通区域：消息功能「待开发」，输入框与发送按钮必须保持 disabled -->
             <a-divider orientation="left" class="profile__divider">
@@ -499,6 +569,7 @@ function employmentColor(status: string): 'success' | 'default' {
               <a-textarea :rows="3" disabled placeholder="消息功能开发中，暂不支持发送" />
               <a-button class="profile__send" type="primary" disabled>发送</a-button>
             </div>
+            </template>
           </template>
 
           <a-empty v-else description="请从员工列表中选择一位同事查看信息" />
@@ -524,6 +595,15 @@ function employmentColor(status: string): 'success' | 'default' {
   align-items: start;
 }
 
+/* 联系方式取值：与「未填写」的弱化色区分开，真实值用正常文本色 */
+.contacts-value {
+  color: var(--oa-text);
+}
+
+/* 右栏「无法显示该同事信息」的说明条：与资料区留出间距 */
+.profile__notice {
+  margin-bottom: var(--oa-space-sm);
+}
 /* 每栏内容各自滚动，避免中栏的长列表把右栏顶出视口 */
 .contacts-column__body {
   max-height: 60vh;

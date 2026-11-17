@@ -96,6 +96,17 @@ async function openApprovalTab(page: Page, tab: '待我审批' | '我的申请' 
  * 前端会进入认证恢复流程，被测页面根本不会停留在预期状态。
  * 用例内后注册的路由优先级更高，可以覆盖这里的默认值。
  */
+// 审批中心已合并三类业务：出差与差旅报销的端点也必须默认拦住，
+// 否则请求会被 Vite 代理打到真实后端 → 401 → 登出，整页测试全部连锁失败。
+const TRIP_TODO_URL = /\/api\/v1\/business-trips\/todo/
+const TRIP_MINE_URL = /\/api\/v1\/business-trips\?/
+const TRIP_DONE_URL = /\/api\/v1\/business-trips\/done/
+const TRIP_DETAIL_URL = /\/api\/v1\/business-trips\/\d+$/
+const EXPENSE_TODO_URL = /\/api\/v1\/travel-expenses\/todo/
+const EXPENSE_MINE_URL = /\/api\/v1\/travel-expenses\?/
+const EXPENSE_DONE_URL = /\/api\/v1\/travel-expenses\/done/
+const EXPENSE_DETAIL_URL = /\/api\/v1\/travel-expenses\/\d+$/
+
 test.beforeEach(async ({ page }) => {
   await stubAuthBackend(page)
   await page.route(TASKS_URL, (route) =>
@@ -107,6 +118,16 @@ test.beforeEach(async ({ page }) => {
   // 审批中心改版后（左卡片列表 + 右详情面板）：列表只要非空就会**自动选中第一行**并请求详情，
   // 所以详情也必须默认拦住 —— 否则同样会被代理打到真实后端 → 401 → 登出。
   await page.route(DETAIL_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+      // 三类业务合并后，每个页签都会同时请求三个来源
+      const emptyTrip = { status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }
+      await page.route(TRIP_TODO_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(TRIP_MINE_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(TRIP_DONE_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(TRIP_DETAIL_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+      await page.route(EXPENSE_TODO_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(EXPENSE_MINE_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(EXPENSE_DONE_URL, (route) => route.fulfill(emptyTrip))
+      await page.route(EXPENSE_DETAIL_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
 })
 
 test('表单校验：空表单提交被拦下，且不发任何请求', async ({ page }) => {
@@ -264,7 +285,8 @@ test('预计路径接口未接通（404）：如实说明而不是编造节点',
   await goApplyLeave(page)
   await fillValidForm(page)
 
-  await expect(page.getByText('请假接口尚未接通')).toBeVisible()
+    // 顶部提示条也含这句文案，收窄到预览错误区（既存的定位歧义）
+    await expect(page.locator('.oa-leave__preview-error')).toContainText('接口尚未接通')
   await expect(page.getByText('部门负责人审批')).toHaveCount(0)
 })
 
@@ -308,8 +330,11 @@ test('我的申请：渲染服务端返回的真实行，状态文案取自契�
   // 直接 page.getByText 会命中多个元素触发 strict 模式 —— 一律按 testid 收窄。
   const card = page.getByTestId('approval-card')
   await expect(card).toHaveCount(1)
-  await expect(card.getByText('事假')).toBeVisible()
-  await expect(card.getByText('72 小时')).toBeVisible()
+    // 卡片标题只写申请级别的业务名；子类型与时长在右栏详情
+    await expect(card.getByText('请假', { exact: true })).toBeVisible()
+    const detailFields = page.getByTestId('approval-detail').locator('.ant-descriptions-item-content')
+    await expect(detailFields.getByText('事假', { exact: true })).toBeVisible()
+    await expect(detailFields.getByText('72 小时')).toBeVisible()
   // 契约口径：PENDING → 审批中
   await expect(card.getByText('审批中', { exact: true })).toBeVisible()
   await expect(card.getByText('一级审批')).toBeVisible()
@@ -340,19 +365,25 @@ test('我的申请：空数据展示明确空态', async ({ page }) => {
   await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
-  await expect(page.getByText('还没有发起过请假申请')).toBeVisible()
+  await expect(page.getByText('还没有发起过申请')).toBeVisible()
 })
 
 test('我的申请：接口未接通（404）时如实标识，不显示演示数据', async ({ page }) => {
   await page.route(MINE_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+  // 三类业务都未接通时才整页替换；只有一类未接通时是列表内提示
+  await page.route(TRIP_MINE_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+  await page.route(EXPENSE_MINE_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
   await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
-  await expect(page.getByText('请假接口尚未接通')).toBeVisible()
+  await expect(page.getByText('接口尚未接通')).toBeVisible()
 })
 
 test('我的申请：403 显示无权限', async ({ page }) => {
   await page.route(MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
+  // 合并三类业务后：三类都无权限才整页 403；只有一类无权限时是列表内提示
+  await page.route(TRIP_MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
+  await page.route(EXPENSE_MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
   await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 
@@ -397,8 +428,11 @@ test('待我处理：渲染真实任务，applicationId 与 taskId 同时保留'
   const card = page.getByTestId('approval-card')
   await expect(card).toHaveCount(1)
   await expect(card.getByText('行政专员')).toBeVisible()
-  await expect(card.getByText('病假')).toBeVisible()
-  await expect(card.getByText('9 小时')).toBeVisible()
+    // 卡片标题只写业务名；子类型与时长在右栏详情
+    await expect(card.getByText('请假', { exact: true })).toBeVisible()
+    const detailFields = page.getByTestId('approval-detail').locator('.ant-descriptions-item-content')
+    await expect(detailFields.getByText('病假', { exact: true })).toBeVisible()
+    await expect(detailFields.getByText('9 小时')).toBeVisible()
 
   // 右栏（列表加载后自动选中第一行）里两个标识都要在：
   // 办理用 taskId、查详情用 applicationId，不能互相替代

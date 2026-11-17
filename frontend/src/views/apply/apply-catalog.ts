@@ -61,12 +61,20 @@ export const applyGroups: ApplyGroup[] = [
     key: 'travel',
     title: '差旅类',
     entries: [
-      { type: 'business-trip', name: '出差', description: '出差申请与审批', icon: CarOutlined, available: true },
+      {
+        type: 'business-trip',
+        name: '出差',
+        description: '出差申请与审批',
+        icon: CarOutlined,
+        // 已接通后端 `POST /v1/business-trips`，走独立页面而不是空壳页
+        available: true,
+      },
       {
         type: 'travel-expense',
         name: '差旅报销',
-        description: '填写草稿与上传附件，审批待开放',
+        description: '填写草稿、上传凭证并提交审批',
         icon: WalletOutlined,
+        // 草稿、附件、提交审批与办理都已接通后端 `modules/travel`，走独立页面
         available: true,
       },
     ],

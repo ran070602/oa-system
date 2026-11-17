@@ -16,10 +16,14 @@ export const themeCssVariables: Record<string, string> = {
   '--oa-primary-hover': oaBrand.primaryHover,
   '--oa-primary-active': oaBrand.primaryActive,
   '--oa-primary-soft': oaBrand.primarySoft,
+  /** 主题色浅描边（审批流程当前节点高亮用；值一直存在于 tokens.ts，这里只是补上 CSS 变量映射） */
+  '--oa-primary-border': oaBrand.primaryBorder,
   '--oa-text-strong': oaNeutral.textStrong,
   '--oa-text': oaNeutral.text,
   '--oa-text-secondary': oaNeutral.textSecondary,
   '--oa-text-tertiary': oaNeutral.textTertiary,
+  /** 最弱一级文字：已读消息、未打卡等「弱化但仍需可读」的信息 */
+  '--oa-text-quaternary': oaNeutral.textQuaternary,
   /** 铺在品牌主色上的文字 / 图标颜色 */
   '--oa-text-on-primary': oaBrand.onPrimary,
   // 背景与边框
@@ -34,6 +38,9 @@ export const themeCssVariables: Record<string, string> = {
   '--oa-semantic-warning': oaSemantic.warning,
   '--oa-semantic-error': oaSemantic.error,
   '--oa-semantic-info': oaSemantic.info,
+  /** 语义色浅底：用于图标底色这类「柔和表面」，与 a-tag 预设色的底色同源 */
+  '--oa-semantic-success-soft': oaSemantic.successSoft,
+  '--oa-semantic-warning-soft': oaSemantic.warningSoft,
   // 圆角与间距（刻度要映射完整，否则页面写了 var(--oa-space-md) 这类不存在的变量会静默失效）
   '--oa-radius-xs': `${oaRadius.xs}px`,
   '--oa-radius-sm': `${oaRadius.sm}px`,
@@ -47,15 +54,20 @@ export const themeCssVariables: Record<string, string> = {
   '--oa-space-xl': `${oaSpacing.xl}px`,
   // 字号（规范第 4 节要求字号也来自 src/theme，页面不要写裸 px）
   '--oa-font-display': `${oaFont.sizeDisplay}px`,
+  /** 16px 档：考勤数值这类需要突出的短数字 */
+  '--oa-font-heading': `${oaFont.sizeHeading}px`,
   '--oa-font-card-title': `${oaFont.sizeCardTitle}px`,
   '--oa-font-body': `${oaFont.size}px`,
   '--oa-font-small': `${oaFont.sizeSmall}px`,
   '--oa-font-caption': `${oaFont.sizeCaption}px`,
+  '--oa-font-micro': `${oaFont.sizeMicro}px`,
   // 应用外壳
-  '--oa-sider-width': `${oaLayout.siderWidth}px`,
+  // 注意：这里直接用比例式字符串（clamp），不再拼 px —— 侧栏宽度按页面比例走
+  '--oa-sider-width': oaLayout.siderWidthFluid,
   '--oa-header-height': `${oaLayout.headerHeight}px`,
   '--oa-content-gap': `${oaLayout.contentGap}px`,
   '--oa-sider-bg': oaShell.siderBg,
+  '--oa-sider-group-title': oaShell.siderGroupTitle,
   '--oa-sider-logo-text': oaShell.siderLogoText,
   '--oa-sider-item-text': oaShell.siderItemText,
   '--oa-sider-item-text-hover': oaShell.siderItemTextHover,

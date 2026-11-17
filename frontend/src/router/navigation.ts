@@ -1,8 +1,11 @@
 import {
   ApartmentOutlined,
   AuditOutlined,
+  CommentOutlined,
   FormOutlined,
   HomeOutlined,
+  NotificationOutlined,
+  ProjectOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
@@ -11,42 +14,89 @@ import type { UserRole } from '../types/auth'
 
 export interface NavigationItem {
   label: string
+  /** 未开发入口没有真实路由，`path` 为空串 */
   path: string
   icon: Component
   roles?: UserRole[]
   children?: NavigationItem[]
+  /**
+   * 尚未实现的入口：侧栏照常显示（让人知道产品会有什么），
+   * 但点击**不跳转**，并在条目右侧显示「待开放」小标。
+   */
+  soon?: boolean
+}
+
+export interface NavigationGroup {
+  key: string
+  /** 分组标题（工作台 / 协同办公 / 系统管理 / 个人） */
+  title: string
+  items: NavigationItem[]
 }
 
 /**
- * 左侧导航（V1 设计稿的五项一级导航）。
+ * 左侧导航。
  *
- * - 审批中心不再做成二级菜单：三个工作台在页面内用页签切换，但**仍然是真实路由**
- *   （/approvals/todo、/approvals/mine、/approvals/done），导航只指向上面的默认页。
- * - 「组织架构」是**管理入口**，仅 SYSTEM_ADMIN 可见（普通员工不显示，见任务书第三节）。
+ * 排版参考设计稿：**分组标题 + 条目**的结构，比原来的一条平铺列表更好扫读。
+ *
+ * - 「审批中心」不做二级菜单：三个工作台在页面内用页签切换，但**仍然是真实路由**
+ *   （/approvals/todo、/approvals/mine、/approvals/done），导航只指向上面的默认页；
+ * - 「发起申请」保留在「协同办公」组 —— 它是请假/出差/报销的唯一创建入口，
+ *   参考稿里没有这一项，但去掉会让用户无处发起申请；
+ * - 「组织架构」是**管理入口**，仅 SYSTEM_ADMIN 可见，单独归入「系统管理」组；
+ * - 「任务协同 / 即时通讯 / 通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
  * - 图标统一使用 @ant-design/icons-vue（外壳已迁移到 Ant Design Vue）。
  */
-const navigation: NavigationItem[] = [
-  { label: '工作台', path: '/dashboard', icon: HomeOutlined },
-  { label: '审批中心', path: '/approvals/todo', icon: AuditOutlined },
-  { label: '发起申请', path: '/apply', icon: FormOutlined },
-  { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },
+const navigationGroups: NavigationGroup[] = [
   {
-    label: '组织架构',
-    path: '/organization',
-    icon: ApartmentOutlined,
-    roles: ['SYSTEM_ADMIN'],
-    children: [
-      { label: '部门管理', path: '/organization/departments', icon: ApartmentOutlined, roles: ['SYSTEM_ADMIN'] },
-      { label: '员工管理', path: '/organization/employees', icon: UserOutlined, roles: ['SYSTEM_ADMIN'] },
+    key: 'workspace',
+    title: '工作台',
+    items: [{ label: '我的工作台', path: '/dashboard', icon: HomeOutlined }],
+  },
+  {
+    key: 'collaboration',
+    title: '协同办公',
+    items: [
+      { label: '任务协同', path: '', icon: ProjectOutlined, soon: true },
+      { label: '审批中心', path: '/approvals/todo', icon: AuditOutlined },
+      { label: '发起申请', path: '/apply', icon: FormOutlined },
+      { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },
+      { label: '即时通讯', path: '', icon: CommentOutlined, soon: true },
+      { label: '通知中心', path: '', icon: NotificationOutlined, soon: true },
     ],
   },
-  { label: '个人中心', path: '/profile', icon: UserOutlined },
+  {
+    key: 'system',
+    title: '系统管理',
+    items: [
+      {
+        label: '组织架构',
+        path: '/organization',
+        icon: ApartmentOutlined,
+        roles: ['SYSTEM_ADMIN'],
+        children: [
+          { label: '部门管理', path: '/organization/departments', icon: ApartmentOutlined, roles: ['SYSTEM_ADMIN'] },
+          { label: '员工管理', path: '/organization/employees', icon: UserOutlined, roles: ['SYSTEM_ADMIN'] },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'personal',
+    title: '个人',
+    items: [{ label: '个人中心', path: '/profile', icon: UserOutlined }],
+  },
 ]
 
-export function visibleNavigation(roles: UserRole[]) {
-  return navigation
-    .filter((item) => allowed(item, roles))
-    .map((item) => ({ ...item, children: item.children?.filter((child) => allowed(child, roles)) }))
+/** 按角色过滤后的分组导航；整组没有可见条目时该组整体隐藏（例如普通员工看不到「系统管理」） */
+export function visibleNavigation(roles: UserRole[]): NavigationGroup[] {
+  return navigationGroups
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => allowed(item, roles))
+        .map((item) => ({ ...item, children: item.children?.filter((child) => allowed(child, roles)) })),
+    }))
+    .filter((group) => group.items.length > 0)
 }
 
 function allowed(item: NavigationItem, roles: UserRole[]) {

@@ -108,6 +108,46 @@ export async function postData<T>(url: string, body: unknown, config?: AxiosRequ
   return unwrap(response.data)
 }
 
+/**
+ * multipart/form-data 提交（差旅报销附件上传用）。
+ * 不手动设置 Content-Type：交给浏览器/axios 生成带 boundary 的头，
+ * 手写反而会让后端解析不到 `file` 部分。
+ */
+export async function postMultipart<T>(url: string, form: FormData, config?: AxiosRequestConfig): Promise<T> {
+  const response = await http.post<ApiResponse<T>>(url, form, config)
+  return unwrap(response.data)
+}
+
+/**
+ * 取回**原始二进制**响应（附件下载用）。
+ * 这类端点不包 ApiResponse，直接返回字节流，所以不能走 getData/unwrap。
+ */
+export async function getRawData(url: string, config?: AxiosRequestConfig): Promise<Blob> {
+  try {
+    const response = await http.get<Blob>(url, { ...config, responseType: 'blob' })
+    return response.data
+  } catch (error) {
+    // 下载失败时后端仍可能返回 JSON 错误体；还原成可读的 ApiError 而不是抛一个空 Blob
+    if (error instanceof axios.AxiosError && error.response?.data instanceof Blob) {
+      const text = await error.response.data.text()
+      let body: ApiResponse<unknown> | undefined
+      try {
+        body = JSON.parse(text) as ApiResponse<unknown>
+      } catch {
+        body = undefined
+      }
+      throw new ApiError(
+        body?.message || `下载失败（${error.response.status}）`,
+        error.response.status,
+        body?.code,
+        body?.traceId,
+        body?.data,
+      )
+    }
+    throw error
+  }
+}
+
 export async function authGetData<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
   const response = await authHttp.get<ApiResponse<T>>(url, config)
   return unwrap(response.data)
