@@ -20,7 +20,7 @@ export const mockEmployees: Employee[] = [
 ]
 
 export const mockDepartmentTree: DepartmentNode[] = [{
-  id: 1, code: 'HQ', name: '总部', parentId: null, managerName: '总部负责人', employeeCount: 2,
+  id: 1, deptCode: 'HQ', code: 'HQ', name: '总部', parentId: null, managerName: '总部负责人', employeeCount: 2,
   children: [
     department(2, 'TECH', '技术部', '技术部负责人', 5),
     department(3, 'HR', '人力资源部', '人力资源主管', 3),
@@ -50,8 +50,9 @@ function employee(id: number, employeeNo: string, name: string, loginName: strin
   return { id, employeeNo, name, loginName, departmentCode, departmentName, positionName, employmentStatus: 'ACTIVE' }
 }
 
-function department(id: number, code: string, name: string, managerName: string | undefined, employeeCount: number): DepartmentNode {
-  return { id, code, name, parentId: 1, parentName: '总部', managerName, employeeCount }
+// deptCode 是真实接口的字段名；code 是旧字段名，保留只为让未迁移的存量页面（DepartmentView / EmployeeView）在 Mock 模式下仍可用。
+function department(id: number, deptCode: string, name: string, managerName: string | undefined, employeeCount: number): DepartmentNode {
+  return { id, deptCode, code: deptCode, name, parentId: 1, parentName: '总部', managerName, employeeCount }
 }
 
 function delay() {
