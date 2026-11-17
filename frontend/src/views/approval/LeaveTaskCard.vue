@@ -1,24 +1,28 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * 审批中心左栏的「申请卡片」。
  *
  * 只负责把一行数据（待办 / 本人申请 / 已办）渲染成可点选的卡片：
- * 假别 + 时长 + 状态标 / 事由 / 起止时间 / 当前节点或我的办理 / 申请人 + 提交时间。
+ * 业务名 + 状态标 / 事由 / 起止时间 / 当前节点或我的办理 / 申请人 + 提交时间。
  * 数据获取、选中态与详情加载都在 `ApprovalCenterView.vue` 里，本组件不发请求。
+ *
+ * 标题只写**申请级别**的业务名（请假 / 出差 / 差旅报销），不带时长也不带子类型：
+ * 子类型（事假 / 客户拜访）与时长都在右栏详情里看。行数据统一由
+ * `utils/approval-merge.ts` 归一，本组件不关心行来自请假、出差还是差旅报销。
  *
  * 卡片用 `role="button"` + 键盘事件实现可点选：卡片内部是块级内容，
  * 直接套 `<button>` 会形成非法的交互元素嵌套。
+ *
+ * 排版稿 v2：左栏由 520px 收窄到 380px，卡片内的内边距 / 字号 / 头像 / 标签 / 行高等比缩小一档，
+ * 只压缩密度，不减信息（事由、起止时间、当前节点或我的办理、申请人、提交时间全部保留）。
  */
-import type { LeaveDoneItem, LeaveSummary } from '../../types/leave'
-import { approvalActionLabel, FLOW_ENDED_LABEL, formatDuration, leaveTypeLabel, wireToDisplay } from '../../utils/leave'
+import type { ApprovalRow } from '../../utils/approval-merge'
+import { FLOW_ENDED_LABEL, historyActionLabel, wireToDisplay } from '../../utils/leave'
 import { leaveV1StatusOf } from '../../theme'
 
-/** 卡片只依赖这些字段；待办行与已办行的附加字段都可选，因此用交集类型收口 */
-type CardRow = LeaveSummary & Partial<Pick<LeaveDoneItem, 'action' | 'handledAt'>>
-
 const props = defineProps<{
-  /** 列表行（三种工作台共用） */
-  row: CardRow
+  /** 列表行（三种工作台、三类业务共用同一种归一化行） */
+  row: ApprovalRow
   /** 是否为当前选中项 */
   active: boolean
 }>()
@@ -31,7 +35,7 @@ const statusMeta = () => leaveV1StatusOf(props.row.status)
 const isHandled = () => Boolean(props.row.handledAt)
 
 /** 我的办理结果文案；缺 `action` 时不臆造结论，用占位符 */
-const handledLabel = () => (props.row.action ? approvalActionLabel(props.row.action) : '—')
+const handledLabel = () => (props.row.action ? historyActionLabel(props.row.action) : '—')
 
 const currentNodeText = () => {
   const node = props.row.currentNode
@@ -59,10 +63,11 @@ function onSelect() {
     @keydown.space.prevent="onSelect"
   >
     <div class="oa-task-card__head">
-      <span class="oa-task-card__title">
-        {{ leaveTypeLabel(row.leaveType) }}
-        <span class="oa-task-card__duration">{{ formatDuration(row.durationHours) }}</span>
-      </span>
+      <!--
+        标题只写**申请级别**的业务名（请假 / 出差 / 差旅报销），不带时长：
+        子类型（事假 / 客户拜访）与时长都在右栏详情里看。
+      -->
+      <span class="oa-task-card__title">{{ row.businessLabel }}</span>
       <a-tag class="oa-task-card__status" :color="statusMeta().color">{{ statusMeta().label }}</a-tag>
     </div>
 
@@ -96,7 +101,7 @@ function onSelect() {
 
     <div class="oa-task-card__foot">
       <span class="oa-task-card__who">
-        <a-avatar :size="22" class="oa-task-card__avatar">{{ applicantInitial() }}</a-avatar>
+        <a-avatar :size="19" class="oa-task-card__avatar">{{ applicantInitial() }}</a-avatar>
         {{ row.applicantName }}
         <span class="oa-task-card__dept">· {{ row.departmentName }}</span>
       </span>
@@ -109,8 +114,8 @@ function onSelect() {
 .oa-task-card {
   display: flex;
   flex-direction: column;
-  gap: var(--oa-space-xs);
-  padding: var(--oa-space-md) var(--oa-space);
+  gap: 2px;
+  padding: var(--oa-space-sm) var(--oa-space-md);
   cursor: pointer;
   background: var(--oa-bg-container);
   border: 1px solid var(--oa-border);
@@ -140,7 +145,7 @@ function onSelect() {
 .oa-task-card__title {
   min-width: 0;
   overflow: hidden;
-  font-size: var(--oa-font-card-title);
+  font-size: var(--oa-font-small);
   font-weight: 600;
   color: var(--oa-text-strong);
   text-overflow: ellipsis;
@@ -156,7 +161,10 @@ function onSelect() {
 
 .oa-task-card__status {
   flex: none;
+  padding-inline: 6px;
   margin-inline-end: 0;
+  font-size: var(--oa-font-caption);
+  line-height: 18px;
 }
 
 .oa-task-card__rows {
@@ -168,10 +176,10 @@ function onSelect() {
 
 .oa-task-card__row {
   display: grid;
-  grid-template-columns: 62px minmax(0, 1fr);
+  grid-template-columns: 54px minmax(0, 1fr);
   gap: var(--oa-space-xs);
-  font-size: var(--oa-font-small);
-  line-height: 20px;
+  font-size: var(--oa-font-caption);
+  line-height: 18px;
 }
 
 .oa-task-card__row dt {
@@ -212,7 +220,7 @@ function onSelect() {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: var(--oa-font-small);
+  font-size: var(--oa-font-caption);
   color: var(--oa-text);
 }
 

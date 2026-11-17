@@ -35,15 +35,46 @@ import {
   getMyTodoTasks,
   withdrawLeaveApplication,
 } from '../../api/leave'
-import type { LeaveDetail, LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../../types/leave'
 import {
-  approvalActionLabel,
-  buildCompleteRequest,
-  classifyLeaveError,
-  formatDuration,
-  leaveTypeLabel,
-  wireToDisplay,
-} from '../../utils/leave'
+  completeBusinessTripTask,
+  completeTravelExpenseTask,
+  getBusinessTripDetail,
+  getBusinessTripDone,
+  getBusinessTripTodo,
+  getMyBusinessTrips,
+  getMyTravelExpenses,
+  getTravelExpenseDetail,
+  getTravelExpenseDone,
+  getTravelExpenseTodo,
+  withdrawBusinessTrip,
+  withdrawTravelExpense,
+} from '../../api/travel'
+import type {
+  ExpenseDetail,
+  ExpenseDonePage,
+  ExpensePage,
+  TripDetail,
+  TripDonePage,
+  TripPage,
+} from '../../types/travel'
+import type { PageResult } from '../../types/api'
+import type { LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../../types/leave'
+import {
+  APPROVAL_BUSINESS_LABEL,
+  APPROVAL_BUSINESS_ORDER,
+  normalizeExpenseDetail,
+  normalizeExpenseDoneRow,
+  normalizeExpenseRow,
+  normalizeLeaveDetail,
+  normalizeLeaveRow,
+  normalizeTripDetail,
+  normalizeTripDoneRow,
+  normalizeTripRow,
+  sliceApprovalPage,
+} from '../../utils/approval-merge'
+import type { ApprovalBusiness, ApprovalDetail, ApprovalRow } from '../../utils/approval-merge'
+import { approvalActionLabel, buildCompleteRequest, classifyLeaveError, formatDuration, leaveTypeLabel, wireToDisplay } from '../../utils/leave'
+import { tripTypeLabel } from '../../utils/travel'
 import type { ApprovalActionKind, LeaveErrorInfo } from '../../utils/leave'
 import { approvalWorkbenchLabels, oaPaginationDefaults } from '../../theme'
 
@@ -53,7 +84,8 @@ const route = useRoute()
 const router = useRouter()
 
 type TabKey = 'todo' | 'mine' | 'done'
-type Row = LeaveSummary | LeaveTodoItem | LeaveDoneItem
+/** 三个页签、三类业务共用同一种归一化行（见 `utils/approval-merge.ts`） */
+type Row = ApprovalRow
 
 interface TabConfig { key: TabKey; label: string; path: string }
 
@@ -83,10 +115,92 @@ const pagination = reactive<TablePaginationConfig>({
   total: 0,
 })
 
-const rowKeyOf = (row: Row) => {
-  if (activeTabKey.value === 'todo') return (row as LeaveTodoItem).taskId ?? row.applicationId
-  if (activeTabKey.value === 'done') return `${row.applicationId}:${(row as LeaveDoneItem).taskId}`
-  return row.applicationId
+const rowKeyOf = (row: Row) => row.key
+
+/**
+ * 某一类业务单独失败时的说明（例如差旅报销的审批端点尚未部署）。
+ * **不阻塞其余两类**：能拿到真实数据的业务照常展示，失败的那类如实标注，不假装有数据。
+ */
+const sourceNotices = ref<string[]>([])
+
+/** 后端单次分页上限（size ≤ 100），超过要翻页累加 */
+const MAX_SOURCE_PAGE_SIZE = 100
+
+interface SourcePage<T> {
+  records: T[]
+  total: number
+}
+
+/**
+ * 从**单个来源**取前 `need` 条。
+ *
+ * 归并要拿到全局前 `need` 条，只需要每个来源各取自己前 `need` 条
+ * （不在自己那类前 N 名的记录不可能进入全局前 N 名），所以 `need ≤ 100` 时**一次请求就够**。
+ * 只有超过后端单次上限（size ≤ 100）时才按 100 一页累加。
+ */
+async function fetchSourceRows<T>(
+  fetchPage: (page: number, size: number) => Promise<SourcePage<T>>,
+  need: number,
+): Promise<SourcePage<T>> {
+  if (need <= MAX_SOURCE_PAGE_SIZE) {
+    const result = await fetchPage(1, need)
+    return { records: (result.records ?? []).slice(0, need), total: result.total ?? 0 }
+  }
+
+  const records: T[] = []
+  let total = 0
+  let page = 1
+  for (;;) {
+    const size = Math.min(need - records.length, MAX_SOURCE_PAGE_SIZE)
+    if (size <= 0) break
+    const result = await fetchPage(page, size)
+    total = result.total ?? 0
+    const pageRecords = result.records ?? []
+    records.push(...pageRecords)
+    if (!pageRecords.length || records.length >= need || records.length >= total) break
+    page += 1
+  }
+  return { records: records.slice(0, need), total }
+}
+
+/** 按「业务 × 页签」取数并归一。抛错由调用方按来源分别兜住 */
+async function fetchSource(business: ApprovalBusiness, tab: TabKey, need: number): Promise<SourcePage<Row>> {
+  if (business === 'leave') {
+    if (tab === 'todo') {
+      const r = await fetchSourceRows<LeaveTodoItem>((page, size) => getMyTodoTasks({ page, size }), need)
+      return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
+    }
+    if (tab === 'done') {
+      const r = await fetchSourceRows<LeaveDoneItem>((page, size) => getMyDoneTasks({ page, size }), need)
+      return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
+    }
+    const r = await fetchSourceRows<LeaveSummary>((page, size) => getMyLeaveApplications({ page, size }), need)
+    return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
+  }
+
+  if (business === 'business-trip') {
+    if (tab === 'todo') {
+      const r = await fetchSourceRows<TripPage['records'][number]>((page, size) => getBusinessTripTodo({ page, size }), need)
+      return { records: r.records.map((row) => normalizeTripRow(row, tripTypeLabel)), total: r.total }
+    }
+    if (tab === 'done') {
+      const r = await fetchSourceRows<TripDonePage['records'][number]>((page, size) => getBusinessTripDone({ page, size }), need)
+      return { records: r.records.map((row) => normalizeTripDoneRow(row, tripTypeLabel)), total: r.total }
+    }
+    const r = await fetchSourceRows<TripPage['records'][number]>((page, size) => getMyBusinessTrips({ page, size }), need)
+    return { records: r.records.map((row) => normalizeTripRow(row, tripTypeLabel)), total: r.total }
+  }
+
+  if (tab === 'todo') {
+    const r = await fetchSourceRows<ExpensePage['records'][number]>((page, size) => getTravelExpenseTodo({ page, size }), need)
+    return { records: r.records.map((row) => normalizeExpenseRow(row, tripTypeLabel)), total: r.total }
+  }
+  if (tab === 'done') {
+    const r = await fetchSourceRows<ExpenseDonePage['records'][number]>((page, size) => getTravelExpenseDone({ page, size }), need)
+    return { records: r.records.map((row) => normalizeExpenseDoneRow(row, tripTypeLabel)), total: r.total }
+  }
+  const r = await fetchSourceRows<ExpensePage['records'][number]>((page, size) => getMyTravelExpenses({ page, size }), need)
+  return { records: r.records.map((row) => normalizeExpenseRow(row, tripTypeLabel)), total: r.total }
 }
 
 async function load() {
@@ -95,22 +209,54 @@ async function load() {
   errorInfo.value = null
   permissionDenied.value = false
   apiUnavailable.value = false
+  sourceNotices.value = []
   try {
     const pageSize = pagination.pageSize ?? 10
-    const query = { page: pagination.current ?? 1, size: pageSize }
-    const result =
-      activeTabKey.value === 'todo'
-        ? await getMyTodoTasks(query)
-        : activeTabKey.value === 'done'
-          ? await getMyDoneTasks(query)
-          : await getMyLeaveApplications(query)
+    const current = pagination.current ?? 1
+    // 归并需要每类各取「当前页之前的全部 + 本页」
+    const need = current * pageSize
+
+    // 三类业务各自独立请求：一类失败不影响其余两类继续展示
+    const settled = await Promise.all(
+      APPROVAL_BUSINESS_ORDER.map(async (business) => {
+        try {
+          const result = await fetchSource(business, activeTabKey.value, need)
+          return { business, rows: result.records, total: result.total, error: null as LeaveErrorInfo | null }
+        } catch (error) {
+          return { business, rows: [] as Row[], total: 0, error: classifyLeaveError(error) as LeaveErrorInfo | null }
+        }
+      }),
+    )
     if (seq !== requestSeq) return
-    rows.value = result.records ?? []
-    pagination.total = result.total ?? 0
+
+    const succeeded = settled.filter((item) => !item.error)
+    if (!succeeded.length) {
+      // 三类全部失败：按第一个失败的口径给整页状态，而不是显示一个空列表
+      const first = settled[0].error
+      rows.value = []
+      pagination.total = 0
+      selectedKey.value = ''
+      detailRow.value = null
+      detailData.value = null
+      if (first && first.scope === 'permission') permissionDenied.value = true
+      else if (first && first.scope === 'unavailable') apiUnavailable.value = true
+      else errorInfo.value = first
+      return
+    }
+
+    // 按固定业务顺序传入，归并的并列 tiebreak 才稳定
+    const lists = APPROVAL_BUSINESS_ORDER.map(
+      (business) => settled.find((item) => item.business === business)?.rows ?? [],
+    )
+    rows.value = sliceApprovalPage(lists, current, pageSize)
+    pagination.total = succeeded.reduce((sum, item) => sum + item.total, 0)
+    sourceNotices.value = settled
+      .filter((item) => item.error)
+      .map((item) => `${APPROVAL_BUSINESS_LABEL[item.business]}：${item.error?.title}，${item.error?.detail}`)
 
     // 办完/撤回最后一页的最后一条后，当前页会变空但总数仍 > 0：回退到最后一个有数据的页
     const totalPages = Math.max(1, Math.ceil((pagination.total ?? 0) / pageSize))
-    if (!rows.value.length && (pagination.current ?? 1) > totalPages) {
+    if (!rows.value.length && current > totalPages) {
       pagination.current = totalPages
       // 用 return 把这次重载纳入同一个 Promise，调用方（刷新 / 动作收尾）拿到的才是最终结果
       return load()
@@ -140,7 +286,7 @@ async function load() {
  */
 async function refreshAll() {
   await load()
-  if (detailRow.value) await loadDetail(detailRow.value.applicationId)
+  if (detailRow.value) await loadDetail(detailRow.value)
 }
 
 function onPageChange(page: number, pageSize: number) {
@@ -174,7 +320,7 @@ onBeforeUnmount(() => {
 const emptyText = computed(() => {
   if (activeTabKey.value === 'todo') return '当前没有待处理的申请'
   if (activeTabKey.value === 'done') return '还没有处理过审批'
-  return '还没有发起过请假申请'
+  return '还没有发起过申请'
 })
 
 /* ------------------------------ 详情 ------------------------------ */
@@ -182,7 +328,7 @@ const emptyText = computed(() => {
 /** 当前选中的列表行（右栏展示对象） */
 const selectedKey = ref('')
 const detailRow = ref<Row | null>(null)
-const detailData = ref<LeaveDetail | null>(null)
+const detailData = ref<ApprovalDetail | null>(null)
 const detailLoading = ref(false)
 const detailNotice = ref('')
 let detailSeq = 0
@@ -209,13 +355,19 @@ function syncSelection() {
   selectRow(list[0])
 }
 
-async function loadDetail(applicationId: string) {
+async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
   const seq = ++detailSeq
   detailLoading.value = true
   detailNotice.value = ''
   detailData.value = null
   try {
-    const data = await getLeaveDetail(applicationId)
+    // 三类业务的详情接口与返回结构都不同，在这里按业务分派并归一到同一种形状
+    const data: ApprovalDetail =
+      row.business === 'leave'
+        ? normalizeLeaveDetail(await getLeaveDetail(row.applicationId))
+        : row.business === 'business-trip'
+          ? normalizeTripDetail(await getBusinessTripDetail(row.applicationId))
+          : normalizeExpenseDetail(await getTravelExpenseDetail(row.applicationId))
     if (seq !== detailSeq) return
     detailData.value = data
   } catch (error) {
@@ -224,7 +376,7 @@ async function loadDetail(applicationId: string) {
     // 接口未实现（404）时如实说明，并退回展示列表已有字段 —— 不伪造历史与可执行动作
     detailNotice.value =
       info.scope === 'unavailable'
-        ? '详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。'
+        ? '该业务的详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。'
         : `${info.title}：${info.detail}`
   } finally {
     if (seq === detailSeq) detailLoading.value = false
@@ -234,14 +386,14 @@ async function loadDetail(applicationId: string) {
 function selectRow(row: Row) {
   selectedKey.value = rowKeyOf(row)
   detailRow.value = row
-  void loadDetail(row.applicationId)
+  void loadDetail(row)
 }
 
 function reloadDetail() {
-  if (detailRow.value) void loadDetail(detailRow.value.applicationId)
+  if (detailRow.value) void loadDetail(detailRow.value)
 }
 
-/** 可执行动作**只以服务端返回为准**：优先详情，其次列表行 */
+/** 可执行动作**只以服务端返回为准**：优先详情，其次列表行自带（只有请假的列表会带） */
 const allowedActions = computed<string[]>(() => {
   if (detailData.value) return detailData.value.allowedActions ?? []
   return detailRow.value?.allowedActions ?? []
@@ -253,7 +405,7 @@ const canWithdraw = computed(() => allowedActions.value.includes('WITHDRAW'))
 
 /** 办理用 taskId：详情里的当前任务优先，其次待办行自带的 taskId */
 const actionTaskId = computed(() => {
-  return detailData.value?.currentTask?.taskId ?? (detailRow.value as LeaveTodoItem | null)?.taskId ?? ''
+  return detailData.value?.currentTaskId ?? detailRow.value?.taskId ?? ''
 })
 
 /* ------------------------------ 动作 ------------------------------ */
@@ -265,7 +417,7 @@ const actionSubmitting = ref(false)
 const actionSubject = computed(() => {
   const row = detailRow.value
   if (!row) return ''
-  return `${row.applicantName} · ${leaveTypeLabel(row.leaveType)} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
+  return `${row.applicantName} · ${row.businessLabel} · ${row.typeLabel} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
 })
 
 function startAction(kind: ApprovalActionKind) {
@@ -274,14 +426,20 @@ function startAction(kind: ApprovalActionKind) {
 }
 
 async function onActionSubmit(comment: string) {
+  const row = detailRow.value
   const taskId = actionTaskId.value
+  if (!row) return
   if (!taskId) {
     message.error('缺少任务标识，无法提交审批')
     return
   }
   actionSubmitting.value = true
   try {
-    await completeApprovalTask(taskId, buildCompleteRequest(actionKind.value, comment))
+    // 三类业务的办理端点不同，按业务分派；请求体口径一致（驳回必填、同意选填）
+    const body = buildCompleteRequest(actionKind.value, comment)
+    if (row.business === 'leave') await completeApprovalTask(taskId, body)
+    else if (row.business === 'business-trip') await completeBusinessTripTask(taskId, body)
+    else await completeTravelExpenseTask(taskId, body)
     actionOpen.value = false
     message.success(`${approvalActionLabel(actionKind.value)}已提交`)
     await refreshAll()
@@ -307,13 +465,15 @@ function onWithdraw() {
   if (!row) return
   Modal.confirm({
     title: '确认撤回这笔申请？',
-    content: '撤回后流程会结束，当前审批人的待办将不再需要处理；如需继续请假，需要重新提交申请。',
+    content: '撤回后流程会结束，当前审批人的待办将不再需要处理；如需继续办理，需要重新提交申请。',
     okText: '确认撤回',
     okType: 'danger',
     cancelText: '取消',
     async onOk() {
       try {
-        await withdrawLeaveApplication(row.applicationId)
+        if (row.business === 'leave') await withdrawLeaveApplication(row.applicationId)
+        else if (row.business === 'business-trip') await withdrawBusinessTrip(row.applicationId)
+        else await withdrawTravelExpense(row.applicationId)
         message.success('申请已撤回')
         // 撤回成功后同样要重读**列表与详情**：右栏的流程节点与 allowedActions 都已过期
         await refreshAll()
@@ -358,16 +518,12 @@ function onWithdraw() {
         </template>
       </a-tabs>
 
-      <!-- 接口未接通（真实 404 驱动） -->
+      <!-- 接口未接通（真实 404 驱动）：三类业务**全部**失败时才整页替换 -->
       <a-result
         v-if="apiUnavailable"
         status="warning"
-        :title="activeTabKey === 'done' ? '已办接口尚未接通' : '请假接口尚未接通'"
-        :sub-title="
-          activeTabKey === 'done'
-            ? '后端还没有提供「我已审批」的查询接口，本页暂时没有可展示的真实数据。'
-            : '后端还没有提供请假的查询接口，本页暂时没有可展示的真实数据。'
-        "
+        title="接口尚未接通"
+        sub-title="请假、出差与差旅报销的查询接口都没有返回数据，本页暂时没有可展示的真实内容。"
       >
         <template #extra><a-button type="primary" @click="load">重试</a-button></template>
       </a-result>
@@ -385,6 +541,18 @@ function onWithdraw() {
       <!-- 左列表 + 右详情 -->
       <div v-else class="oa-approval__split">
         <div class="oa-approval__list">
+          <!--
+            只有**部分**业务取数失败时才出现（例如差旅报销的审批端点尚未部署）：
+            能拿到真实数据的业务照常展示，失败的那类在这里如实标注，不假装它有数据。
+          -->
+          <a-alert
+            v-if="sourceNotices.length"
+            class="oa-approval__list-notice"
+            type="warning"
+            show-icon
+            message="部分业务的内容不可用"
+            :description="sourceNotices.join('；')"
+          />
           <a-spin :spinning="loading">
             <div v-if="loading && !rows.length" class="oa-approval__list-state">
               <a-skeleton active :paragraph="{ rows: 4 }" />
@@ -477,14 +645,12 @@ function onWithdraw() {
   border-radius: var(--oa-radius);
 }
 
-/* 左栏宽度对齐排版稿的两栏比例（38%），并给出上下限避免超宽屏过宽、窄屏过窄 */
+/* 左栏宽度对齐排版稿 v2：520 → 380px 固定宽，右栏获得剩余全部宽度 */
 .oa-approval__list {
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 38%;
-  min-width: 340px;
-  max-width: 520px;
+  width: 380px;
   min-height: 0;
   background: var(--oa-bg-muted);
   border-right: 1px solid var(--oa-border-light);
@@ -504,12 +670,17 @@ function onWithdraw() {
   flex-direction: column;
   gap: var(--oa-space-sm);
   min-height: 0;
-  padding: var(--oa-space-md);
+  padding: var(--oa-space-sm) var(--oa-space-md) var(--oa-space);
   overflow-y: auto;
 }
 
 .oa-approval__list-state {
   padding: var(--oa-space-xl) var(--oa-space);
+}
+
+/* 「部分业务不可用」提示条：只在有业务取数失败时出现，正常状态下不影响两栏排版 */
+.oa-approval__list-notice {
+  margin: var(--oa-space-sm) var(--oa-space-md) 0;
 }
 
 .oa-approval__pager {
@@ -521,11 +692,10 @@ function onWithdraw() {
   border-top: 1px solid var(--oa-border-light);
 }
 
-/* 窄屏（1024–1440）优先保证右栏字段可读 */
-@media (max-width: 1440px) {
+/* 窄屏（≤1280）再收一档，优先保证右栏「审批信息 / 审批流程」两张卡可读 */
+@media (max-width: 1280px) {
   .oa-approval__list {
-    width: 34%;
-    min-width: 320px;
+    width: 340px;
   }
 }
 </style>

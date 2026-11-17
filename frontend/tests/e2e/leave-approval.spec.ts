@@ -120,10 +120,31 @@ function actionDialog(page: Page) {
 }
 
 /** 默认替身：拦掉所有请假/审批接口，避免 Mock 模式下请求被代理打到真实后端而触发登出 */
+// 审批中心已合并三类业务：出差与差旅报销的端点也必须默认拦住，
+// 否则请求会被 Vite 代理打到真实后端 → 401 → 登出，整页测试全部连锁失败。
+const TRIP_TODO_URL = /\/api\/v1\/business-trips\/todo/
+const TRIP_MINE_URL = /\/api\/v1\/business-trips\?/
+const TRIP_DONE_URL = /\/api\/v1\/business-trips\/done/
+const TRIP_DETAIL_URL = /\/api\/v1\/business-trips\/\d+$/
+const EXPENSE_TODO_URL = /\/api\/v1\/travel-expenses\/todo/
+const EXPENSE_MINE_URL = /\/api\/v1\/travel-expenses\?/
+const EXPENSE_DONE_URL = /\/api\/v1\/travel-expenses\/done/
+const EXPENSE_DETAIL_URL = /\/api\/v1\/travel-expenses\/\d+$/
+
 test.beforeEach(async ({ page }) => {
   await page.route(TASKS_URL, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }))
   await page.route(MINE_URL, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }))
   await page.route(DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
+      // 三类业务合并后，每个页签都会同时请求三个来源
+      const emptyTrip = { status: 200, contentType: 'application/json', body: fulfilled(EMPTY_PAGE) }
+      await page.route(TRIP_TODO_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(TRIP_MINE_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(TRIP_DONE_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(TRIP_DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
+      await page.route(EXPENSE_TODO_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(EXPENSE_MINE_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(EXPENSE_DONE_URL, (r) => r.fulfill(emptyTrip))
+      await page.route(EXPENSE_DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
 })
 
 test('我已审批：渲染真实已办行，且「我的办理」与「申请状态」分开显示', async ({ page }) => {
@@ -135,7 +156,8 @@ test('我已审批：渲染真实已办行，且「我的办理」与「申请�
 
   // 左栏卡片：已办行的假别 + 时长 + 事由
   const card = page.getByTestId('approval-card')
-  await expect(card.getByText(/年假\s*9 小时/)).toBeVisible()
+    // 左栏卡片：标题只写业务名（子类型与时长在右栏详情）
+    await expect(card.getByText('请假', { exact: true })).toBeVisible()
   await expect(card.getByText('年假出行')).toBeVisible()
   await expect(card.getByText('已通过')).toBeVisible()
 
@@ -147,6 +169,8 @@ test('我已审批：渲染真实已办行，且「我的办理」与「申请�
   const fieldValues = detail.locator('.ant-descriptions-item-content')
   // 右栏「假别」= 真实已办行的假别
   await expect(fieldValues.getByText('年假', { exact: true })).toBeVisible()
+    // 时长从卡片移到详情后仍要有（保持原有覆盖）
+    await expect(fieldValues.getByText('9 小时')).toBeVisible()
   // 我这次办的结果
   await expect(fieldValues.getByText('同意')).toBeVisible()
   // 申请最终状态（另一个维度）
@@ -159,7 +183,7 @@ test('我已审批：接口未接通时如实提示，不摆演示数据', async
   await login(page)
   await openApprovalTab(page, '我已审批')
 
-  await expect(page.getByText('已办接口尚未接通')).toBeVisible()
+  await expect(page.getByText('接口尚未接通')).toBeVisible()
   await expect(page.getByText('年假')).toHaveCount(0)
   await expect(page.getByTestId('approval-card')).toHaveCount(0)
 })
@@ -173,7 +197,7 @@ test('详情接口未接通：右栏如实说明，并明确历史与动作不�
   await openWithCards(page, '待我审批')
 
   const detail = page.getByTestId('approval-detail')
-  await expect(detail.getByText('详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。')).toBeVisible()
+  await expect(detail.getByText('该业务的详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。')).toBeVisible()
   await expect(detail.getByText('详情接口尚未接通，暂不展示历史')).toBeVisible()
   // 未接通时不渲染审批流程轨道（不臆造历史）
   await expect(page.getByTestId('approval-process')).toHaveCount(0)
@@ -307,17 +331,33 @@ test('左栏点第二张卡片：右栏切到该行，并按该行的 applicatio
 
 test('分页回退：末页变空但 total > 0 时自动回退到有数据的页并重载', async ({ page }) => {
   // 共 11 条、每页 10 条 → 第 2 页只有 1 条；刷新后第 2 页的最后一条已被办掉（该页空、total 变 10）
+  //
+  // ⚠️ 替身必须**按 page/size 真实切片**：审批中心合并三类业务后，取第 N 页需要向每个来源
+  // 请求「前 N*size 条」（一次请求 size=need），不再逐页翻。若替身固定在 page=1 只回 1 条，
+  // 与它自己声称的 total 自相矛盾，测的就不是真实行为了。
   let shrunk = false
+  const allRows = Array.from({ length: 11 }, (_, i) => ({
+    ...todoRow,
+    applicationId: `APP-20${String(i + 1).padStart(2, '0')}`,
+    taskId: `TASK-${i + 1}`,
+  }))
   const requestedSearches: string[] = []
   await page.route(TASKS_URL, (r) => {
     const url = new URL(r.request().url())
     const current = Number(url.searchParams.get('page') ?? '1')
+    const size = Number(url.searchParams.get('size') ?? '10')
     requestedSearches.push(url.search)
-    const records = current === 1 ? [todoRow] : shrunk ? [] : [secondRow]
+    const source = shrunk ? allRows.slice(0, 10) : allRows
+    const start = (current - 1) * size
     return r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: fulfilled({ page: current, size: 10, total: shrunk ? 10 : 11, records }),
+      body: fulfilled({
+        page: current,
+        size,
+        total: source.length,
+        records: source.slice(start, start + size),
+      }),
     })
   })
   await login(page)
@@ -325,22 +365,24 @@ test('分页回退：末页变空但 total > 0 时自动回退到有数据的页
 
   const cards = page.getByTestId('approval-card')
   const detail = page.getByTestId('approval-detail')
-  await expect(cards).toHaveCount(1)
-  await expect(detail.getByText(/申请编号\s*15/)).toBeVisible()
+  // 第 1 页 = 全局前 10 条
+  await expect(cards).toHaveCount(10)
+  await expect(detail.getByText(/申请编号\s*APP-2001/)).toBeVisible()
   await expect(page.getByText('共 11 条')).toBeVisible()
 
-  // 翻到第 2 页（这一页只有第二行）
+  // 翻到第 2 页（这一页只有第 11 条）
   await page.locator('.ant-pagination-item-2').click()
   await expect(page.locator('.ant-pagination-item-active')).toHaveText('2')
-  await expect(detail.getByText(/申请编号\s*APP-2002/)).toBeVisible()
+  await expect(cards).toHaveCount(1)
+  await expect(detail.getByText(/申请编号\s*APP-2011/)).toBeVisible()
 
   // 第 2 页的最后一条被办掉：这一页返回空，但 total 仍 > 0
   shrunk = true
   await page.getByRole('button', { name: '刷新列表与详情' }).click()
 
   // 不能停在「空列表 + total > 0」的矛盾状态：自动回退到第 1 页并重新加载
-  await expect(cards).toHaveCount(1)
-  await expect(detail.getByText(/申请编号\s*15/)).toBeVisible()
+  await expect(cards).toHaveCount(10)
+  await expect(detail.getByText(/申请编号\s*APP-2001/)).toBeVisible()
   await expect(page.getByText('当前没有待处理的申请')).toHaveCount(0)
   await expect(page.locator('.ant-pagination-item-active')).toHaveText('1')
   await expect(page.getByText('共 10 条')).toBeVisible()
