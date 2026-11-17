@@ -15,6 +15,15 @@ public class LeaveApproverDirectory implements ApproverDirectory {
 
     @Override
     public List<Approver> resolveLeaveApprovers(long applicantId, long durationHours) {
+        return resolve(applicantId, durationHours >= 72);
+    }
+
+    @Override
+    public Approver resolveImmediateApprover(long applicantId) {
+        return resolve(applicantId, false).getFirst();
+    }
+
+    private List<Approver> resolve(long applicantId, boolean includeRoot) {
         Long departmentId = mapper.departmentId(applicantId);
         if (departmentId == null) throw new IllegalStateException("APPROVER_UNAVAILABLE");
         var department = mapper.department(departmentId);
@@ -32,7 +41,7 @@ public class LeaveApproverDirectory implements ApproverDirectory {
         boolean applicantManagesDepartment = department.managerId() != null && department.managerId() == applicantId;
         var approvers = new ArrayList<Approver>();
         if (!applicantManagesDepartment) approvers.add(validManager(department.managerId(), applicantId));
-        if (applicantManagesDepartment || durationHours >= 72) {
+        if (applicantManagesDepartment || includeRoot) {
             var root = validManager(rootManagerId, applicantId);
             if (approvers.stream().noneMatch(person -> person.employeeId() == root.employeeId())) {
                 approvers.add(root);
