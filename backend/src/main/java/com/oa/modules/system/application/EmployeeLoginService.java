@@ -50,11 +50,37 @@ public class EmployeeLoginService {
                 || !encoder.matches(password, hash) || account == null || employees.findActive(account.id()) == null) {
             throw unauthorized();
         }
+        if (!hash.equals(accounts.lockLoginPassword(account.id()))) throw unauthorized();
         String id = UUID.randomUUID().toString();
         String refresh = refreshToken(id);
         Instant expires = Instant.now().plusSeconds(SESSION_SECONDS);
         sessions.create(id, account.id(), digest(refresh), LocalDateTime.ofInstant(expires, ZoneOffset.UTC));
         return new LoginTokens(accessToken(account.id(), id), refresh, SESSION_SECONDS);
+    }
+
+    public EmployeeDirectory.Profile profile(long userId) {
+        var profile = employees.findActiveProfile(userId);
+        if (profile == null) throw unauthorized();
+        return profile;
+    }
+
+    @Transactional
+    public void changePassword(long userId, String sessionId, String currentPassword, String newPassword,
+                               String confirmPassword) {
+        if (!newPassword.equals(confirmPassword) || currentPassword.equals(newPassword)
+                || newPassword.codePointCount(0, newPassword.length()) < 15
+                || newPassword.getBytes(StandardCharsets.UTF_8).length > 72
+                || currentPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String hash = accounts.lockPasswordForChange(userId);
+        if (hash == null) throw unauthorized();
+        validateSession(sessionId, userId);
+        if (!encoder.matches(currentPassword, hash)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (accounts.updatePassword(userId, encoder.encode(newPassword)) != 1) {
+            throw new IllegalStateException("Password update did not affect one account");
+        }
+        sessions.revokeAll(userId);
     }
 
     @Transactional

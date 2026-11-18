@@ -2,6 +2,7 @@ package com.oa.modules.system.infrastructure;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 import java.util.List;
 
 @Mapper
@@ -10,6 +11,15 @@ public interface LoginAccountMapper {
 
     @Select("SELECT id, password_hash FROM sys_user WHERE login_name = #{loginName} AND enabled = 1")
     Credentials credentials(String loginName);
+
+    @Select("SELECT password_hash FROM sys_user WHERE id = #{id} AND enabled = 1 FOR SHARE")
+    String lockLoginPassword(long id);
+
+    @Select("SELECT password_hash FROM sys_user WHERE id = #{id} AND enabled = 1 FOR UPDATE")
+    String lockPasswordForChange(long id);
+
+    @Update("UPDATE sys_user SET password_hash = #{newHash} WHERE id = #{id} AND enabled = 1")
+    int updatePassword(long id, String newHash);
 
     @Select("SELECT EXISTS(SELECT 1 FROM sys_user WHERE id = #{id} AND enabled = 1)")
     boolean enabled(long id);

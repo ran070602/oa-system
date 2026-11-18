@@ -1,6 +1,7 @@
 package com.oa.modules.system.interfaces;
 
 import com.oa.common.api.ApiResponse;
+import com.oa.modules.organization.application.EmployeeDirectory;
 import com.oa.modules.system.application.EmployeeLoginService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -28,6 +29,9 @@ public class EmployeeLoginController {
     private boolean cookieSecure;
     public record Login(@NotBlank @Size(max = 80) String loginName,
                         @NotBlank @Size(max = 72) String password) {}
+    public record ChangePassword(@NotBlank @Size(max = 72) String currentPassword,
+                                 @NotBlank @Size(max = 72) String newPassword,
+                                 @NotBlank @Size(max = 72) String confirmPassword) {}
     public record Token(String accessToken, String tokenType, long expiresIn) {}
     public record CurrentUser(long userId, long employeeId, String employeeNo, String name,
                               String departmentCode, String departmentName, String positionName,
@@ -71,5 +75,21 @@ public class EmployeeLoginController {
         return ApiResponse.success(new CurrentUser(id, employee.id(), employee.employeeNo(), employee.name(),
                 employee.departmentCode(), employee.departmentName(), employee.positionName(),
                 service.roles(id), service.permissions(id)));
+    }
+
+    @GetMapping("/profile")
+    public ApiResponse<EmployeeDirectory.Profile> profile(@AuthenticationPrincipal Jwt jwt, HttpServletResponse response) {
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ApiResponse.success(service.profile(Long.parseLong(jwt.getSubject())));
+    }
+
+    @PostMapping(value = "/password", consumes = "application/json")
+    public ApiResponse<Void> changePassword(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChangePassword input,
+                                            HttpServletResponse response) {
+        service.changePassword(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("sid"), input.currentPassword(),
+                input.newPassword(), input.confirmPassword());
+        setCookie(response, "", 0);
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        return ApiResponse.success(null);
     }
 }

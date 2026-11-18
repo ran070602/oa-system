@@ -36,12 +36,37 @@ class AuthSessionServiceTest {
     }
 
     @Test void loginCreatesDistinctSessions() {
-        when(accounts.credentials("user")).thenReturn(new LoginAccountMapper.Credentials(3, new BCryptPasswordEncoder().encode("password")));
+        String hash = new BCryptPasswordEncoder().encode("password");
+        when(accounts.credentials("user")).thenReturn(new LoginAccountMapper.Credentials(3, hash));
+        when(accounts.lockLoginPassword(3)).thenReturn(hash);
         var first = service.authenticate("user", "password");
         var second = service.authenticate("user", "password");
         assertThat(first.refreshToken()).isNotEqualTo(second.refreshToken());
         verify(sessions, times(2)).create(anyString(), eq(3L), any(byte[].class), any());
         assertThat(first.refreshSeconds()).isEqualTo(604800);
+    }
+
+    @Test void loginCannotCreateSessionWithHashReplacedDuringVerification() {
+        String hash = new BCryptPasswordEncoder().encode("password");
+        when(accounts.credentials("user")).thenReturn(new LoginAccountMapper.Credentials(3, hash));
+        when(accounts.lockLoginPassword(3)).thenReturn("changed hash");
+
+        assertThatThrownBy(() -> service.authenticate("user", "password"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, failure ->
+                        assertThat(failure.getStatusCode().value()).isEqualTo(401));
+        verifyNoInteractions(sessions);
+    }
+
+    @Test void passwordChangeRejectsIncorrectCurrentPasswordWithoutRevokingSessions() {
+        when(accounts.lockPasswordForChange(3)).thenReturn(new BCryptPasswordEncoder().encode("current password"));
+        when(sessions.active("current-session", 3)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.changePassword(3, "current-session", "incorrect password",
+                "replacement password", "replacement password"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, failure ->
+                        assertThat(failure.getStatusCode().value()).isEqualTo(403));
+        verify(accounts, never()).updatePassword(anyLong(), anyString());
+        verify(sessions, never()).revokeAll(anyLong());
     }
 
     @Test void refreshRotatesAndRejectsStaleOrRevokedTokens() throws Exception {

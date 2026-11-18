@@ -16,6 +16,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.mockito.Mockito.when;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -50,6 +51,9 @@ class FoundationTest {
     }
     @Test void anonymousIsRejected() throws Exception {
         mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/auth/profile")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/auth/password").cookie(new jakarta.servlet.http.Cookie("oa_refresh", "cookie-only")))
+                .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/employees")).andExpect(status().isUnauthorized());
         mvc.perform(get("/doc.html")).andExpect(status().isUnauthorized());
         mvc.perform(get("/springdoc-plus-ui/index.html")).andExpect(status().isUnauthorized());
@@ -121,8 +125,9 @@ class FoundationTest {
         when(transactions.getTransaction(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
         String password = java.util.UUID.randomUUID().toString();
-        when(accounts.credentials("demo.engineer")).thenReturn(new LoginAccountMapper.Credentials(
-                3, new BCryptPasswordEncoder().encode(password)));
+        String hash = new BCryptPasswordEncoder().encode(password);
+        when(accounts.credentials("demo.engineer")).thenReturn(new LoginAccountMapper.Credentials(3, hash));
+        when(accounts.lockLoginPassword(3)).thenReturn(hash);
         when(accounts.enabled(3)).thenReturn(true);
         when(sessions.active(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq(3L))).thenReturn(true);
         when(employees.findActive(3)).thenReturn(new EmployeeDirectory.Employee(
@@ -138,6 +143,13 @@ class FoundationTest {
         mvc.perform(get("/api/v1/auth/me").header("Authorization","Bearer "+token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.employeeNo").value("E003"))
                 .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
+        when(employees.findActiveProfile(3)).thenReturn(new EmployeeDirectory.Profile("E003", "技术部员工",
+                null, null, "TECH", "技术部", "职员", "E002", "直属负责人", java.time.LocalDate.of(2025, 1, 2)));
+        mvc.perform(get("/api/v1/auth/profile").param("userId", "42").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.employeeNo").value("E003"))
+                .andExpect(jsonPath("$.data.directManagerEmployeeNo").value("E002"))
+                .andExpect(jsonPath("$.data.hireDate").value("2025-01-02"));
         mvc.perform(get("/api/v1/employees").header("Authorization","Bearer "+token))
                 .andExpect(status().isForbidden());
         when(accounts.enabled(3)).thenReturn(false);

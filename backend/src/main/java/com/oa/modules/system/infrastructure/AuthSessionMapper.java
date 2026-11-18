@@ -25,4 +25,7 @@ public interface AuthSessionMapper {
 
     @Update("UPDATE sys_auth_session SET revoked_at = UTC_TIMESTAMP(3) WHERE id = #{id} AND revoked_at IS NULL")
     int revoke(String id);
+
+    @Update("UPDATE sys_auth_session SET revoked_at = UTC_TIMESTAMP(3) WHERE user_id = #{userId} AND revoked_at IS NULL")
+    int revokeAll(long userId);
 }

@@ -15,4 +15,16 @@ public interface EmployeeDirectoryMapper extends EmployeeDirectory {
             WHERE e.user_id = #{userId} AND e.employment_status = 'ACTIVE'
             """)
     Employee findActive(long userId);
+
+    @Override
+    @Select("""
+            SELECT e.employee_no, e.name, e.phone, e.email, d.dept_code AS department_code,
+                   d.name AS department_name, p.name AS position_name,
+                   m.employee_no AS direct_manager_employee_no, m.name AS direct_manager_name, e.hire_date
+            FROM org_employee e JOIN org_department d ON d.id = e.department_id
+            LEFT JOIN org_position p ON p.id = e.position_id
+            LEFT JOIN org_employee m ON m.id = e.direct_manager_id AND m.employment_status = 'ACTIVE'
+            WHERE e.user_id = #{userId} AND e.employment_status = 'ACTIVE'
+            """)
+    Profile findActiveProfile(long userId);
 }
