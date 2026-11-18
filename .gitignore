@@ -54,3 +54,4 @@ backups/
 !database/13_travel_expense_flow.sql
 !database/14_travel_expense_event.sql
 !database/15_employee_contact.sql
+!database/17_oa_schema_comments.sql

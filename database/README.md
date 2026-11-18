@@ -79,3 +79,32 @@ Git 只分发已提交的文件。仓库用 `.gitignore` 默认忽略 SQL 导出
 ## 第一阶段历史待确认项（不代表当前请假 V1 状态）
 
 假别、计假单位、节假日和重叠申请处理，提交后审批人离职或停用时如何处理，跨部门兼任负责人的维护规则，以及通知保留期限。未初始化真实员工或生产配置。
+
+## 中文 COMMENT 注释（迁移 17）
+
+当前 OA 自有持久表共 20 张、130 个字段，建表脚本及新增列的定义都包含 MySQL COMMENT。Flowable 的 ACT_* 表由引擎维护。
+
+- 全新建库按原顺序执行结构脚本。执行 16 后继续执行 17，使最终注释与当前定义一致。
+- 已有库先确认 01、05–15 的表和列已具备，再执行 17；16 可已执行。请勿重跑原始建表或 ADD COLUMN 语句。
+- 在客户端明确选择目标库，先执行 SELECT DATABASE() 并核对 SHOW CREATE TABLE，再运行 17_oa_schema_comments.sql。MySQL DDL 隐式提交，遇错停止并检查已完成部分。
+- 17 保留列类型、默认值、可空性、自增、索引和约束，仅补全注释。重复执行结果相同；已有数据保留。不要将旧历史审批表当成当前审批状态来源。
+
+执行后可在 IDEA 刷新表结构，通过 DDL 或下列只读查询查看注释（先选中目标库）。
+
+```sql
+SELECT TABLE_NAME, TABLE_COMMENT
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE()
+  AND (LEFT(TABLE_NAME, 3) = 'oa_'
+       OR LEFT(TABLE_NAME, 4) IN ('org_', 'sys_'))
+ORDER BY TABLE_NAME;
+
+SELECT TABLE_NAME, COLUMN_NAME, COLUMN_COMMENT
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE()
+  AND (LEFT(TABLE_NAME, 3) = 'oa_'
+       OR LEFT(TABLE_NAME, 4) IN ('org_', 'sys_'))
+ORDER BY TABLE_NAME, ORDINAL_POSITION;
+```
+
+2026-11-18 使用独立临时 MySQL 8.0.45 实例验证了旧结构升级、新建库完整脚本及迁移重复执行。两条路径均得到 20 条表注释、130 条字段注释；去除 COMMENT 后的 SHOW CREATE TABLE 完全一致，15 人种子数据和各表数据在迁移后保持一致。本次未对既有 oa_auth_test、oa_system 或 oa_demo 执行 DDL。
