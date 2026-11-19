@@ -1,4 +1,10 @@
-import type { CurrentUser, LoginRequest, LoginResult } from '../types/auth'
+import type {
+  ChangePasswordRequest,
+  CurrentUser,
+  EmployeeProfile,
+  LoginRequest,
+  LoginResult,
+} from '../types/auth'
 import { authGetData, authPostData } from './http'
 
 export function login(request: LoginRequest): Promise<LoginResult> {
@@ -11,6 +17,28 @@ export function refresh(): Promise<LoginResult> {
 
 export function getCurrentUser(token: string): Promise<CurrentUser> {
   return authGetData('/v1/auth/me', { headers: { Authorization: `Bearer ${token}` } })
+}
+
+/**
+ * 读取本人在组织里的资料。
+ *
+ * 走 `authHttp`（认证客户端）并**显式带上 Bearer**：该客户端的请求拦截器不挂令牌
+ * —— 它为 `/auth/login`、`/auth/refresh`、`/auth/logout` 服务，那三个端点必须不带 Bearer。
+ * `getCurrentUser` 采用同样写法。
+ */
+export function getProfile(token: string): Promise<EmployeeProfile> {
+  return authGetData('/v1/auth/profile', { headers: { Authorization: `Bearer ${token}` } })
+}
+
+/**
+ * 修改本人密码。
+ *
+ * 服务端在同一事务里更新密码摘要并**撤销该账号的全部会话**，同时清除 Refresh Cookie。
+ * 因此调用方在成功后必须丢弃本机 Access Token 并要求重新登录；
+ * 也正因如此这里不能用带自动重试的 `http` 客户端：重放一次改密请求没有意义。
+ */
+export function changePassword(token: string, request: ChangePasswordRequest): Promise<void> {
+  return authPostData('/v1/auth/password', request, { headers: { Authorization: `Bearer ${token}` } })
 }
 
 /**
