@@ -196,6 +196,26 @@ export const oaProcessBadge = {
  * OA 的列表以“扫读状态”为主，统一用 middle：
  * 比 large 紧凑，又保留可点击行高；明细/日志类页面可显式传 `size="small"`。
  */
+/**
+ * 即时通讯（单聊）气泡与消息流。
+ *
+ * 自己的气泡**刻意不用品牌主色**：气泡、头像、描边、主按钮如果都是同一种蓝，
+ * 整屏会显得廉价（用户明确反馈过）。这里用主色的浅 tint + 深蓝文字，错开层次。
+ */
+export const oaChat = {
+  /** 自己的气泡底色 */
+  bubbleMine: '#d8e5ff',
+  /** 自己气泡上的文字 */
+  bubbleMineText: oaBrand.primaryActive,
+  /** 对方气泡底色与描边 */
+  bubblePeer: oaNeutral.bgContainer,
+  bubblePeerBorder: oaNeutral.borderLight,
+  /** 消息流底色（气泡浮在其上） */
+  stream: oaNeutral.bgLayout,
+  /** 日期 / 系统提示的小药丸底色 */
+  dayChip: 'rgba(15, 43, 80, 0.06)',
+} as const
+
 export const oaTableDefaults = {
   size: 'middle' as const,
   bordered: false,

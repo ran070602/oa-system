@@ -230,14 +230,29 @@ test('通讯录：列表接口失败给出可读错误与重试入口', async ({
   await expect(page.locator('.employee-item')).toHaveCount(1)
 })
 
-test('通讯录：消息功能仍是「开发中」，输入框与发送按钮保持禁用', async ({ page }) => {
+test('通讯录：发消息创建单聊并跳到即时通讯的该会话', async ({ page }) => {
   await page.route(CONTACT_LIST, (r) => r.fulfill(ok(page1([fullContact]))))
   await page.route(CONTACT_DETAIL, (r) => r.fulfill(ok(fullContact)))
+
+  let directPayload: unknown = null
+  await page.route(/\/api\/v1\/im\/conversations\/direct$/, async (route) => {
+    directPayload = route.request().postDataJSON()
+    return route.fulfill(ok('42'))
+  })
+  // 跳转后的 /im 页面要能打开：未读、会话列表、消息都给出替身
+  await page.route(/\/api\/v1\/im\/unread$/, (r) => r.fulfill(ok(0)))
+  await page.route(/\/api\/v1\/im\/conversations\?/, (r) => r.fulfill(ok(page1([], 0))))
+  await page.route(/\/api\/v1\/im\/conversations\/42\/messages/, (r) => r.fulfill(ok([])))
+  await page.routeWebSocket(/\/api\/v1\/im\/ws$/, (ws) => {
+    ws.onMessage(() => ws.send(JSON.stringify({ type: 'READY' })))
+  })
 
   await login(page)
   await openContacts(page)
 
-  await expect(page.getByText('消息功能开发中').first()).toBeVisible()
-  await expect(page.locator('.profile__message textarea')).toBeDisabled()
-  await expect(page.getByRole('button', { name: /发\s*送/ })).toBeDisabled()
+  await page.getByRole('button', { name: '发消息' }).click()
+
+  await expect(page).toHaveURL(/\/im\/42$/)
+  // 契约：POST /conversations/direct 的入参是员工 ID
+  expect(directPayload).toEqual({ employeeId: fullContact.id })
 })

@@ -24,7 +24,12 @@ export default defineConfig(({ mode }) => ({
     },
     proxy: {
       // Local overrides can select the authentication backend without changing its default port.
-      '/api': loadEnv(mode, process.cwd(), '').OA_API_PROXY_TARGET || 'http://127.0.0.1:8080',
+      // `ws: true` 是即时通讯要求的：浏览器连接同源 /api/v1/im/ws，代理必须转发 WebSocket Upgrade
+      // （契约 docs/api/im-v1.md）。生产环境由同源网关承担同样的转发。
+      '/api': {
+        target: loadEnv(mode, process.cwd(), '').OA_API_PROXY_TARGET || 'http://127.0.0.1:8080',
+        ws: true,
+      },
     },
   },
   test: {

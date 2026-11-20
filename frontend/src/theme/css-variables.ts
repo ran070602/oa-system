@@ -1,4 +1,4 @@
-import { oaBrand, oaFont, oaLayout, oaNeutral, oaProcessBadge, oaRadius, oaSemantic, oaShell, oaSpacing, oaToneSurface } from './tokens'
+import { oaBrand, oaChat, oaFont, oaLayout, oaNeutral, oaProcessBadge, oaRadius, oaSemantic, oaShell, oaSpacing, oaToneSurface } from './tokens'
 
 /**
  * 设计令牌的 CSS 自定义属性镜像。
@@ -90,6 +90,13 @@ export const themeCssVariables: Record<string, string> = {
   '--oa-process-badge-size': `${oaProcessBadge.size}px`,
   '--oa-process-badge-icon': `${oaProcessBadge.iconSize}px`,
   '--oa-process-badge-offset': `${oaProcessBadge.offset}px`,
+  // 即时通讯气泡与消息流（见 tokens.ts 的 oaChat）
+  '--oa-chat-bubble-mine': oaChat.bubbleMine,
+  '--oa-chat-bubble-mine-text': oaChat.bubbleMineText,
+  '--oa-chat-bubble-peer': oaChat.bubblePeer,
+  '--oa-chat-bubble-peer-border': oaChat.bubblePeerBorder,
+  '--oa-chat-stream': oaChat.stream,
+  '--oa-chat-day-chip': oaChat.dayChip,
 }
 
 /** 把运行时令牌写入目标元素（默认 :root），供样式表使用。 */

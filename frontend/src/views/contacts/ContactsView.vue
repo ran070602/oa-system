@@ -11,8 +11,8 @@
  * 两条业务红线：
  *   1. 联系方式不编造：电话 / 邮箱以接口返回为准，`null` 一律显示「未填写」，
  *      不做任何演示数据填充、也不从别处推断。
- *   2. 消息功能属于「待开发」：输入框与「发送」按钮保持 `disabled`，并用 `a-alert`
- *      明确标注「消息功能开发中」，不渲染成可发送的样子。
+ *   2. 「发起沟通」进入即时通讯的单聊：调用 `POST /conversations/direct`（同一对在职员工
+ *      幂等，只会有一个会话），成功后跳 `/im/<会话id>`，不在这里伪造一个可发送的输入框。
  *
  * 契约要点（`organization-contacts-v1.md`）：
  *   - `search` 匹配**姓名或工号**；`departmentCode` 省略=全公司，指定部门**只含直属员工**；
@@ -22,6 +22,9 @@
  * 若后端将来按部门 / 角色收紧可见范围并返回 403，走「权限不足」分支，不渲染任何数据。
  */
 import { computed, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
+import { message } from 'ant-design-vue'
+import { useRouter } from 'vue-router'
+import { openDirectConversation } from '../../api/im'
 import { ApiError } from '../../api/http'
 import { getContact, getContacts, getDepartmentTree } from '../../api/organization'
 import OaPanelCard from '../../components/OaPanelCard.vue'
@@ -34,6 +37,9 @@ const ALL_DEPARTMENTS_KEY = 'dept-all'
 const EMPLOYEE_PAGE_SIZE = oaPaginationDefaults.defaultPageSize
 /** 姓名搜索防抖时长（毫秒）：边输入边查，但不至于每敲一个字打一次接口 */
 const SEARCH_DEBOUNCE_MS = 300
+
+/** 「发消息」成功后跳转到即时通讯的该会话 */
+const router = useRouter()
 
 /**
  * 左栏树节点。这里显式定义结构、而不是把接口的 `DepartmentNode` 直接丢给 `a-tree`：
@@ -315,6 +321,26 @@ function selectEmployee(id: number) {
   void loadContactDetail(id)
 }
 
+/**
+ * 「发消息」：创建或复用与该同事的单聊，然后跳到即时通讯的该会话。
+ * 契约保证同一对在职员工重复发起只会得到同一个会话，所以重复点击不会建出两条会话。
+ */
+const openingDirect = ref(false)
+
+async function startDirectConversation() {
+  const employee = selectedEmployee.value
+  if (!employee || openingDirect.value) return
+  openingDirect.value = true
+  try {
+    const conversationId = await openDirectConversation(employee.id)
+    await router.push(`/im/${conversationId}`)
+  } catch (error) {
+    message.error(error instanceof ApiError ? error.message : '无法打开会话，请稍后重试')
+  } finally {
+    openingDirect.value = false
+  }
+}
+
 function onDepartmentSelect(selectedKeys: (string | number)[]) {
   // `a-tree` 允许再次点击已选节点取消选中，此时 selectedKeys 为空；
   // 这里保持当前部门不变，避免出现「没有选中部门」的模糊态（要回到全部请点「全部」节点）。
@@ -553,19 +579,20 @@ function avatarText(name: string): string {
             </a-descriptions>
             <p class="contacts-hint">「未填写」表示该同事尚未登记联系方式，可线下联系或请其在个人中心补充。</p>
 
-            <!-- 沟通区域：消息功能「待开发」，输入框与发送按钮必须保持 disabled -->
+            <!-- 沟通区域：进入即时通讯与该同事的单聊（POST /conversations/direct 对同一对员工幂等） -->
             <a-divider orientation="left" class="profile__divider">
               <MessageOutlined /> 发起沟通
             </a-divider>
-            <a-alert
-              type="warning"
-              show-icon
-              message="消息功能开发中"
-              description="站内消息尚未接入后端，输入框与发送按钮暂不可用。"
-            />
             <div class="profile__message">
-              <a-textarea :rows="3" disabled placeholder="消息功能开发中，暂不支持发送" />
-              <a-button class="profile__send" type="primary" disabled>发送</a-button>
+              <span class="contacts-value">与 {{ selectedEmployee.name }} 单聊</span>
+              <a-button
+                class="profile__send"
+                type="primary"
+                :loading="openingDirect"
+                @click="startDirectConversation"
+              >
+                发消息
+              </a-button>
             </div>
             </template>
           </template>
@@ -580,17 +607,24 @@ function avatarText(name: string): string {
 <style scoped>
 .contacts-page {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--oa-content-gap);
+  min-height: 0;
 }
 
 /* 三栏：组织架构 240px / 员工列表 300px / 员工信息自适应。
    这里只写布局（列宽、对齐），颜色、圆角、间距全部走 --oa-* 令牌。 */
+/* 三栏铺满内容区高度：卡片高度由网格拉伸决定，列内溢出由 .contacts-column__body 自己滚。
+   `grid-template-rows: minmax(0, 1fr)` 是关键：不写的话行高由内容撑，
+   分页那块会把整页顶出视口（实测多出 32px）。 */
 .contacts-grid {
   display: grid;
+  flex: 1;
   grid-template-columns: 240px 300px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--oa-space);
-  align-items: start;
+  min-height: 0;
 }
 
 /* 联系方式取值：与「未填写」的弱化色区分开，真实值用正常文本色 */
@@ -603,8 +637,18 @@ function avatarText(name: string): string {
   margin-bottom: var(--oa-space-sm);
 }
 /* 每栏内容各自滚动，避免中栏的长列表把右栏顶出视口 */
+/* 面板主体在本页要参与纵向 flex：员工列表列里除了可滚动的内容区，还有一个分页兄弟节点，
+   内容区不能吃满 100%（否则分页被顶出视口，实测多出 32px）。 */
+.contacts-grid :deep(.oa-panel__body) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 列内滚动：高度由卡片决定（不再用 max-height: 60vh 这种魔数） */
 .contacts-column__body {
-  max-height: 60vh;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
 }
 

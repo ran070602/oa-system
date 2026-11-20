@@ -608,13 +608,28 @@ function onWithdraw() {
 <style scoped>
 .oa-approval {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--oa-space);
+  min-height: 0;
 }
+/* 面板铺满内容区：卡片自身与它的 body 都要参与 flex，高度才能传给下面的两栏 */
 .oa-approval__panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
   background: var(--oa-bg-container);
   border: 1px solid var(--oa-card-border);
   border-radius: var(--oa-radius-lg);
+}
+
+.oa-approval__panel :deep(.ant-card-body) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: var(--oa-space);
 }
 .oa-approval__panel :deep(.ant-tabs-nav) {
   margin-bottom: var(--oa-space);
@@ -632,8 +647,10 @@ function onWithdraw() {
 /* 两栏容器：高度跟随视口，左右各自滚动（排版稿的两栏结构） */
 .oa-approval__split {
   display: flex;
-  height: calc(100vh - 330px);
-  min-height: 520px;
+  /* 高度由外层 flex 决定（不再写 calc(100vh - 330px) 这种按旧排版调的魔数：
+     顶部卡片删除后那个数就不再成立），两栏各自滚动 */
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--oa-border-light);
   border-radius: var(--oa-radius);

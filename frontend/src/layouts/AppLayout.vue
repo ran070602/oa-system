@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
@@ -13,12 +13,29 @@ import {
   UserOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
+import { useImStore } from '../stores/im'
 import { visibleNavigation } from '../router/navigation'
 import { oaLayout, oaShell, oaSiderMenuTheme } from '../theme'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const im = useImStore()
+
+/**
+ * 即时通讯的 WebSocket 与未读状态**常驻在布局层**（用户已确认）：登录后就连，
+ * 切到别的页面也不断，否则侧栏未读角标不会实时更新；离开布局或登出即停止并清空，
+ * 避免下一个账号看到上一个账号的数据。
+ */
+onMounted(() => im.startSocket())
+onBeforeUnmount(() => im.stopSocket())
+watch(
+  () => auth.isAuthenticated,
+  (authenticated) => {
+    if (authenticated) im.startSocket()
+    else im.reset()
+  },
+)
 
 /** 按角色过滤后的分组导航（分组标题 + 条目） */
 const menuGroups = computed(() => visibleNavigation(auth.currentUser?.roles ?? []))
@@ -140,6 +157,16 @@ async function logout() {
               >
                 <template #icon><component :is="item.icon" /></template>
                 <span class="oa-sider__item-label">{{ item.label }}</span>
+                <!--
+                  未读角标只放侧栏（用户决定）：顶栏那个铃铛留给后续的通知中心。
+                  数量来自 IM store（GET /unread），由常驻 WebSocket 的 CHANGED 提示驱动刷新。
+                -->
+                <a-badge
+                  v-if="item.badge === 'im-unread' && im.unreadTotal > 0 && !collapsed"
+                  class="oa-sider__item-badge"
+                  :count="im.unreadTotal"
+                  :overflow-count="99"
+                />
                 <!-- 用 v-if 而不是 v-show：未开发入口只有 3 个，没必要给每个条目都留一个隐藏节点 -->
                 <span v-if="item.soon && !collapsed" class="oa-sider__soon">待开放</span>
               </a-menu-item>
@@ -273,6 +300,9 @@ async function logout() {
 /* 条目：标题占满可用宽度，右侧留给「待开放」小标 */
 .oa-sider__item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
+/* 即时通讯未读角标：贴着条目右端，不参与文字省略 */
+.oa-sider__item-badge { flex: none; margin-left: var(--oa-space-xs); line-height: 1; }
+
 /* 未开发入口：整条压暗，避免看起来和可用入口一样；小标用弱边框弱文字，不用告警色 */
 .oa-sider__item--soon { color: var(--oa-sider-group-title); }
 .oa-sider__soon {
@@ -383,6 +413,12 @@ async function logout() {
 .user-trigger__caret { font-size: 10px; color: var(--oa-text-tertiary); }
 
 .oa-content {
+  /* 内容区是 flex 列：页面根节点用 `flex: 1; min-height: 0` 就能撑满视口高度
+     （即时通讯、组织通讯录、审批中心这类「面板/多栏」页面需要整个屏幕的高度，
+     内部各自滚动），普通文档型页面不写 flex 就保持内容高度不变。 */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 20px 24px 28px;
   background: var(--oa-bg-layout);
 }

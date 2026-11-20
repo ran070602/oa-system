@@ -54,5 +54,7 @@ defineProps<{ title: string }>()
 
 .oa-panel__extra { font-size: var(--oa-font-caption); }
 
-.oa-panel__body { flex: 1; padding: 12px 20px 18px; }
+/* `min-height: 0` 是必须的：面板卡片要能铺满父容器、把溢出交给内容区自己滚，
+   否则 flex 子项默认的 min-height:auto 会让卡片被内容顶高、滚动条跑到整页上。 */
+.oa-panel__body { flex: 1; min-height: 0; padding: 12px 20px 18px; }
 </style>

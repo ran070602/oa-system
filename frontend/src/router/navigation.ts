@@ -24,6 +24,11 @@ export interface NavigationItem {
    * 但点击**不跳转**，并在条目右侧显示「待开放」小标。
    */
   soon?: boolean
+  /**
+   * 需要显示实时数量的入口。目前只有即时通讯的未读总数（`im-unread`），
+   * 由 `AppLayout` 从 IM store 取值渲染成角标；导航表本身不持有数据。
+   */
+  badge?: 'im-unread'
 }
 
 export interface NavigationGroup {
@@ -60,7 +65,7 @@ const navigationGroups: NavigationGroup[] = [
       { label: '审批中心', path: '/approvals/todo', icon: AuditOutlined },
       { label: '发起申请', path: '/apply', icon: FormOutlined },
       { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },
-      { label: '即时通讯', path: '', icon: CommentOutlined, soon: true },
+      { label: '即时通讯', path: '/im', icon: CommentOutlined, badge: 'im-unread' },
       { label: '通知中心', path: '', icon: NotificationOutlined, soon: true },
     ],
   },

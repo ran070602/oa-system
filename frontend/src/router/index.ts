@@ -30,6 +30,8 @@ export function createAppRouter(pinia: Pinia) {
           { path: 'apply/travel-expense', name: 'apply-travel-expense', component: () => import('../views/apply/TravelExpenseApplyView.vue'), meta: { title: '差旅报销', requiresAuth: true } },
           { path: 'apply/:type', name: 'apply-type', component: () => import('../views/apply/ApplyStubView.vue'), meta: { title: '发起申请', requiresAuth: true } },
           { path: 'contacts', name: 'contacts', component: () => import('../views/contacts/ContactsView.vue'), meta: { title: '组织通讯录', requiresAuth: true } },
+          // 即时通讯：会话 id 可选，深链 /im/<会话id> 与列表页 /im 共用一个组件
+          { path: 'im/:conversationId?', name: 'im', component: () => import('../views/im/ImView.vue'), meta: { title: '即时通讯', requiresAuth: true } },
           { path: 'organization/departments', component: () => import('../views/organization/DepartmentView.vue'), meta: { title: '部门管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
           { path: 'organization/employees', component: () => import('../views/organization/EmployeeView.vue'), meta: { title: '员工管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
           { path: 'profile', name: 'profile', component: () => import('../views/profile/ProfileView.vue'), meta: { title: '个人中心', requiresAuth: true } },
