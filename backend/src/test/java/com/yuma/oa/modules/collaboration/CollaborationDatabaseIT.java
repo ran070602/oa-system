@@ -19,11 +19,14 @@ import static com.yuma.oa.modules.collaboration.CollaborationService.*;
 @EnabledIfEnvironmentVariable(named = "OA_COLLAB_IT", matches = "1")
 class CollaborationDatabaseIT {
     @Autowired CollaborationService service;
+    @Autowired ScheduleService schedules;
+    @Autowired TodoService todos;
     @Autowired JdbcTemplate jdbc;
+    @Autowired javax.sql.DataSource dataSource;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:33359/oa_collaboration_test");
+        registry.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:33360/oa_collaboration_test");
         registry.add("spring.datasource.username", () -> System.getenv("OA_COLLAB_IT_USERNAME"));
         registry.add("spring.datasource.password", () -> System.getenv("OA_COLLAB_IT_PASSWORD"));
         registry.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
@@ -64,6 +67,83 @@ class CollaborationDatabaseIT {
         rejected(409, () -> service.changeTask(manager, id, TaskStatus.CANCELLED));
         assertThat(jdbc.queryForList("SELECT status FROM oa_work_task_event WHERE task_id=? ORDER BY id", String.class, id))
                 .containsExactly("OPEN", "COMPLETED");
+    }
+
+    @Test void personalCalendarUsesOverlapOwnershipAndRevision() {
+        long owner = employee(null);
+        long outsider = employee(null);
+        var from = LocalDate.of(2026, 11, 20);
+        var to = from.plusDays(1);
+        var start = java.time.OffsetDateTime.parse("2026-11-19T23:00:00+08:00");
+        var end = start.plusHours(2);
+        var item = schedules.create(owner, "Spanning event", null, start, end);
+        long id = Long.parseLong(item.id());
+        assertThat(schedules.list(owner, from, to, 1, 20).records()).containsExactly(item);
+        assertThat(schedules.list(owner, to, to.plusDays(1), 1, 20).total()).isZero();
+        rejected(404, () -> schedules.cancel(outsider, id, 0));
+        rejected(400, () -> schedules.edit(owner, id, 0, "Invalid", null, end, end));
+        schedules.edit(owner, id, 0, "Updated", null, start, end);
+        rejected(409, () -> schedules.cancel(owner, id, 0));
+        schedules.cancel(owner, id, 1);
+        assertThat(schedules.list(owner, from, to, 1, 20).total()).isZero();
+        assertThat(schedules.find(owner, id).cancelledAt()).isNotNull();
+    }
+
+    @Test void openWorkTasksAppearInBothReadModelsUntilCompleted() {
+        long owner = employee(null);
+        long outsider = employee(null);
+        var dueDate = LocalDate.of(2026, 11, 20);
+        var task = service.createTask(owner, owner, "Work item", null, dueDate);
+        assertThat(todos.list(owner, "unused", false, TodoService.Scope.ALL, 1, 20).records())
+                .extracting(TodoMapper.Todo::taskId).containsExactly(task.id());
+        assertThat(todos.list(outsider, "unused", false, TodoService.Scope.WORK, 1, 20).total()).isZero();
+        assertThat(todos.list(owner, "unused", false, TodoService.Scope.APPROVAL, 1, 20).total()).isZero();
+        assertThat(schedules.deadlines(owner, dueDate, dueDate.plusDays(1), 1, 20).records())
+                .extracting(ScheduleMapper.Deadline::taskId).containsExactly(task.id());
+        assertThat(schedules.list(owner, dueDate, dueDate.plusDays(1), 1, 20).total()).isZero();
+        service.changeTask(owner, Long.parseLong(task.id()), TaskStatus.COMPLETED);
+        assertThat(todos.list(owner, "unused", false, TodoService.Scope.ALL, 1, 20).total()).isZero();
+        assertThat(schedules.deadlines(owner, dueDate, dueDate.plusDays(1), 1, 20).total()).isZero();
+    }
+
+    @Test void approvalIsVisibleOnlyToCurrentAssigneeAndDisappearsAfterCompletion() {
+        long author = employee(null);
+        long assignee = employee(null);
+        String assigneeNo = jdbc.queryForObject("SELECT employee_no FROM org_employee WHERE id=?", String.class, assignee);
+        String authorNo = jdbc.queryForObject("SELECT employee_no FROM org_employee WHERE id=?", String.class, author);
+        var configuration = org.flowable.engine.ProcessEngineConfiguration.createStandaloneProcessEngineConfiguration();
+        configuration.setDataSource(dataSource);
+        configuration.setDatabaseSchemaUpdate("true");
+        configuration.setAsyncExecutorActivate(false);
+        var engine = configuration.buildProcessEngine();
+        try {
+            var deployment = engine.getRepositoryService().createDeployment().addString("todo-test.bpmn20.xml", """
+                    <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                      xmlns:flowable="http://flowable.org/bpmn" targetNamespace="oa-test">
+                      <process id="workTodoTest" isExecutable="true">
+                        <startEvent id="start"/><sequenceFlow id="first" sourceRef="start" targetRef="review"/>
+                        <userTask id="review" flowable:assignee="${reviewer}"/>
+                        <sequenceFlow id="last" sourceRef="review" targetRef="end"/><endEvent id="end"/>
+                      </process>
+                    </definitions>
+                    """).deploy();
+            var instance = engine.getRuntimeService().startProcessInstanceByKey("workTodoTest", java.util.Map.of("reviewer", assigneeNo));
+            jdbc.update("""
+                    INSERT INTO oa_leave_application (applicant_id,start_at,end_at,reason,process_instance_id)
+                    VALUES (?, '2028-01-01 09:00:00', '2028-01-01 10:00:00', 'Test', ?)
+                    """, author, instance.getId());
+            var task = engine.getTaskService().createTaskQuery().processInstanceId(instance.getId()).singleResult();
+            assertThat(todos.list(assignee, assigneeNo, true, TodoService.Scope.ALL, 1, 20).records())
+                    .extracting(TodoMapper.Todo::taskId).containsExactly(task.getId());
+            assertThat(todos.list(assignee, assigneeNo, false, TodoService.Scope.ALL, 1, 20).total()).isZero();
+            assertThat(todos.list(author, authorNo, true, TodoService.Scope.APPROVAL, 1, 20).total()).isZero();
+            assertThat(engine.getTaskService().createTaskQuery().taskId(task.getId()).count()).isEqualTo(1);
+            engine.getTaskService().complete(task.getId());
+            assertThat(todos.list(assignee, assigneeNo, true, TodoService.Scope.APPROVAL, 1, 20).total()).isZero();
+            engine.getRepositoryService().deleteDeployment(deployment.getId());
+        } finally {
+            engine.close();
+        }
     }
 
     private long employee(Long manager) {

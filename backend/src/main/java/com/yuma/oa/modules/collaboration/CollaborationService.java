@@ -117,7 +117,7 @@ public class CollaborationService {
         return task(employee, id);
     }
 
-    private static long offset(long page, int size) {
+    static long offset(long page, int size) {
         if (page < 1 || size < 1 || size > 100 || page - 1 > Long.MAX_VALUE / size) throw invalid();
         return (page - 1) * size;
     }

@@ -18,8 +18,33 @@
 
 错误：400 `INVALID_ARGUMENT`（参数无效），401 `UNAUTHENTICATED`（未登录），403 `FORBIDDEN`（不可指派或没有状态操作权），404 `NOT_FOUND`（明细不存在或对当前员工不可见），409 `CONFLICT`（重复日报、版本过期、已提交或任务状态冲突）。
 
-部署前手工执行 [20_work_collaboration.sql](../../database/20_work_collaboration.sql) 一次，依赖 18 的直属负责人字段。只创建三张表，不补写既有业务记录；组织未维护直属负责人时，不开放跨员工指派和团队日报读取。审批待办聚合、日程、日报转任务和提醒未纳入本批。
+部署前手工执行 [20_work_collaboration.sql](../../database/20_work_collaboration.sql) 一次，依赖 18 的直属负责人字段。只创建三张表，不补写既有业务记录；组织未维护直属负责人时，不开放跨员工指派和团队日报读取。日报转任务和提醒暂未实现。
 
-Apifox 验收：准备直属负责人、下属和无关员工三个隔离账号。下属建日报，负责人在提交前查不到、提交后可查，无关员工仍查不到；负责人向下属派任务，下属完成后两人都可查，无关员工仍查不到。
+## 我的待办与日程
 
-数据库回归测试限定在 `127.0.0.1:33359/oa_collaboration_test`，会插入合成记录。使用一次性 MySQL，准备 01（在临时副本中改库名）、05、06、15、18、20。设置进程变量 `OA_COLLAB_IT=1`、`OA_COLLAB_IT_USERNAME` 和 `OA_COLLAB_IT_PASSWORD`，从后端目录执行 `mvn -B -ntp '-Dtest=CollaborationDatabaseIT' test`。
+| 方法与地址 | 参数与行为 |
+| --- | --- |
+| GET /api/v1/my-todos | `scope=ALL`（默认）、`WORK` 或 `APPROVAL`。仅当前员工被指派的未完成任务；审批另外需要 `leave.decide`，无此权限时审批范围为空。按来源、数值业务 ID 倒序、任务 ID 倒序分页。 |
+| GET /api/v1/schedules | 必传 `from`、`to` 日期，北京时间，左闭右开，最长 93 天。返回与窗口有交集的未取消日程，按开始时间和 ID 升序。 |
+| GET /api/v1/schedules/task-deadlines | 日期参数同上。返回分配给本人的未完成任务截止日标记：`taskId,title,dueDate,status`，按日期和 ID 升序。 |
+| GET /api/v1/schedules/{id} | 查本人日程，包含已取消的记录。 |
+| POST /api/v1/schedules | 如 `{"title":"写测试报告","description":"","startAt":"2026-11-23T14:00:00+08:00","endAt":"2026-11-23T15:00:00+08:00"}`。 |
+| PUT /api/v1/schedules/{id} | 传创建字段与最新 `revision`，更新本人未取消的日程。 |
+| POST /api/v1/schedules/{id}/cancel | 传最新 `revision`，保留记录并从日历移除。 |
+
+待办记录返回 `source,id,taskId,title,applicantName,status,dueDate`；来源为 `WORK_TASK`、`LEAVE`、`BUSINESS_TRIP`、`TRAVEL_EXPENSE`。审批条目的 `id` 是业务申请 ID，`taskId` 是 Flowable 任务 ID；协作任务两者相同。待办只读，处理操作仍调用各来源的原接口。
+
+日程返回 `id,title,description,startAt,endAt,cancelledAt,revision`，时间输出统一为 `+08:00`。标题最多 160 字符，描述最多 4000 字符。结束时间须晚于开始时间，允许个人日程重叠。非法日期或时间返回 400，其他员工的日程返回 404；版本过期或已取消返回 409。列表沿用前述分页。共享、邀请、重复及提醒暂不提供。
+
+## 数据库设计
+
+| 数据来源 | 结构与用途 |
+| --- | --- |
+| `oa_daily_report` | 员工和日期唯一；`submitted_at` 区分草稿与已提交，`revision` 防止旧草稿覆盖。 |
+| `oa_work_task`、`oa_work_task_event` | 任务关联发起人与负责人，任务表保存当前状态和截止日期，事件表保存状态变更记录。 |
+| `oa_personal_schedule` | 新增表。以 `owner_id` 关联员工，保存标题、描述、开始和结束、取消时间及版本。区间有数据库约束；`(owner_id,cancelled_at,start_at,id)` 支持日历范围检索。时间按北京时间存为 `DATETIME(3)`。 |
+| 我的待办、截止日标记 | 无独立表。协作待办和截止日实时读取任务表；审批待办从 Flowable 当前任务关联原业务单。截止日不占用日程时间。 |
+
+在 20 后执行 [21_personal_schedule.sql](../../database/21_personal_schedule.sql) 一次，再启用新接口。仅新增日程表，无历史数据回填。
+
+数据库回归测试限定在 `127.0.0.1:33360/oa_collaboration_test`，会插入合成记录并初始化测试专用 Flowable 表。使用一次性 MySQL，准备 01（在临时副本中改库名）、05、06、07、09、11、13、15、18、20、21。设置进程变量 `OA_COLLAB_IT=1`、`OA_COLLAB_IT_USERNAME` 和 `OA_COLLAB_IT_PASSWORD`，从后端目录执行 `mvn -B -ntp '-Dtest=CollaborationDatabaseIT' test`。
