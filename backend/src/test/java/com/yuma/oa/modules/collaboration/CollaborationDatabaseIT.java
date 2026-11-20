@@ -188,6 +188,33 @@ class CollaborationDatabaseIT {
         assertUnread(managerToken, 0);
     }
 
+    @Test void globalSearchFiltersPrivateRecordsAndTreatsPercentLiterally() throws Exception {
+        long owner = employee(null);
+        long outsider = employee(null);
+        var ownerToken = bearer(owner);
+        var outsiderToken = bearer(outsider);
+        String key = UUID.randomUUID().toString();
+        String title = key + "%";
+        var start = java.time.OffsetDateTime.parse("2026-11-20T09:00:00+08:00");
+        var schedule = schedules.create(owner, title, null, start, start.plusHours(1));
+        service.createTask(owner, owner, key + "other", null, null);
+        var task = service.createTask(owner, owner, title, null, null);
+        mvc.perform(get("/api/v1/search").param("q", title)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/search").header("Authorization", ownerToken).param("q", " "))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/search").header("Authorization", outsiderToken).param("q", title))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get("/api/v1/search").header("Authorization", ownerToken).param("q", title).param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.records[0].id").value(schedule.id()));
+        mvc.perform(get("/api/v1/search").header("Authorization", ownerToken).param("q", title).param("type", "WORK_TASK"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.records[0].id").value(task.id()));
+        schedules.cancel(owner, Long.parseLong(schedule.id()), schedule.revision());
+        mvc.perform(get("/api/v1/search").header("Authorization", ownerToken).param("q", title).param("type", "SCHEDULE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+    }
+
     private void assertUnread(String token, int count) throws Exception {
         mvc.perform(get("/api/v1/notifications/unread-count").header("Authorization", token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(count));
