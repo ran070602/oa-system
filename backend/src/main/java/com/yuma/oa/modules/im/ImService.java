@@ -31,6 +31,7 @@ public class ImService {
                           String content, Instant sentAt, Instant recalledAt, boolean readByPeer) {}
     private record Stored(Message message, byte[] hash) {}
 
+    /** 创建或复用两个在职员工的唯一私聊会话，并确保双方成员记录存在。 */
     @Transactional
     public String openDirect(long actor, long peer) {
         if (peer <= 0 || peer == actor) throw invalid();
@@ -52,6 +53,7 @@ public class ImService {
         return Long.toString(id);
     }
 
+    /** 分页返回员工的会话及对方信息，并按最近更新排序。 */
     @Transactional(readOnly = true)
     public PageResult<Conversation> conversations(long actor, long page, int size) {
         limit(size);
@@ -72,6 +74,7 @@ public class ImService {
         return new PageResult<>(page, size, total, records);
     }
 
+    /** 汇总员工各会话中对方发送且尚未读的消息数量。 */
     public long unread(long actor) {
         return jdbc.queryForObject("""
                 SELECT COUNT(*) FROM im_member m JOIN im_message x ON x.conversation_id=m.conversation_id
@@ -80,6 +83,7 @@ public class ImService {
                 """, Long.class, actor);
     }
 
+    /** 验证成员资格后按互斥的前后游标读取消息。 */
     @Transactional(readOnly = true)
     public List<Message> messages(long actor, long id, Long before, Long after, int size) {
         limit(size);
@@ -92,6 +96,7 @@ public class ImService {
                 (rs, n) -> message(rs), id, after != null ? after : before == null ? Long.MAX_VALUE : before, size);
     }
 
+    /** 在会话锁内分配消息序号，同一客户端消息标识只允许重试相同内容。 */
     @Transactional
     public Message send(long actor, long id, String clientId, String content) {
         if (clientId == null || !clientId.matches("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -118,6 +123,7 @@ public class ImService {
                 (rs, n) -> message(rs), id, last + 1).getFirst();
     }
 
+    /** 撤回本人发送且仍在撤回窗口内的消息，重复撤回可安全重试。 */
     @Transactional
     public void recall(long actor, long messageId) {
         var matches = jdbc.query("SELECT conversation_id FROM im_message WHERE id=? AND sender_id=?",
@@ -139,6 +145,7 @@ public class ImService {
         changed(id);
     }
 
+    /** 仅在序号有效且更大时推进当前员工的已读位置。 */
     @Transactional
     public void read(long actor, long id, long sequence) {
         long last = lockConversation(id, actor);
@@ -152,6 +159,7 @@ public class ImService {
             JOIN im_member p ON p.conversation_id=x.conversation_id AND p.employee_id<>x.sender_id
             """;
 
+    /** 将消息数据库记录转换为接口数据，撤回消息隐藏正文。 */
     private Message message(ResultSet rs) throws SQLException {
         var recalled = rs.getTimestamp("recalled_at");
         return new Message(id(rs, "id"), id(rs, "message_sequence"), id(rs, "sender_id"),
@@ -159,17 +167,20 @@ public class ImService {
                 recalled == null ? null : recalled.toInstant(), rs.getBoolean("peer_read"));
     }
 
+    /** 为会话所有成员发布变更事件，由提交后监听器通知客户端。 */
     private void changed(long id) {
         var employees = jdbc.query("SELECT employee_id FROM im_member WHERE conversation_id=?", (rs, n) -> rs.getLong(1), id);
         events.publishEvent(new Changed(employees));
     }
 
+    /** 校验当前员工在会话成员表中。 */
     private void member(long id, long actor) {
         if (!Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS(SELECT 1 FROM im_member WHERE conversation_id=? AND employee_id=?)
                 """, Boolean.class, id, actor))) throw missing();
     }
 
+    /** 锁定当前员工有权操作的会话并读取最新消息序号。 */
     private long lockConversation(long id, long actor) {
         var matches = jdbc.query("""
                 SELECT c.last_sequence FROM im_conversation c JOIN im_member m ON m.conversation_id=c.id
@@ -179,15 +190,22 @@ public class ImService {
         return matches.getFirst();
     }
 
+    /** 计算用于校验发送幂等请求的正文指纹。 */
     private static byte[] hash(String content) {
         try { return MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)); }
         catch (NoSuchAlgorithmException failure) { throw new IllegalStateException(failure); }
     }
 
+    /** 将数据库主键转为接口使用的十进制字符串。 */
     private static String id(ResultSet rs, int column) throws SQLException { return Long.toString(rs.getLong(column)); }
+    /** 将数据库主键转为接口使用的十进制字符串。 */
     private static String id(ResultSet rs, String column) throws SQLException { return Long.toString(rs.getLong(column)); }
+    /** 限制会话和消息查询的单页数量。 */
     private static void limit(int size) { if (size < 1 || size > 100) throw invalid(); }
+    /** 构造统一参数错误。 */
     private static ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.BAD_REQUEST, "请求参数无效"); }
+    /** 构造用于隐藏不可见资源的 404 错误。 */
     private static ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
+    /** 构造当前消息或会话状态冲突错误。 */
     private static ResponseStatusException conflict(String reason) { return new ResponseStatusException(HttpStatus.CONFLICT, reason); }
 }

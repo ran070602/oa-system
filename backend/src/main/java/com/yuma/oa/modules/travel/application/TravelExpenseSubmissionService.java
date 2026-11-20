@@ -49,6 +49,7 @@ public class TravelExpenseSubmissionService {
     /** 幂等键落在其他草稿上时用于判断能否复用原单。 */
     private record Previous(long id, String processInstanceId, byte[] requestFingerprint, LocalDateTime submittedAt) {}
 
+    /** 依次锁定申请人和草稿，复核归属及幂等键后发起单级报销审批。 */
     @Transactional
     public Receipt submit(long employeeId, long draftId, String requestId) {
         try {
@@ -108,8 +109,10 @@ public class TravelExpenseSubmissionService {
             throw new IllegalStateException(failure);
         }
     }
+    /** 返回报销申请及其原始提交时间，供同键重试复用。 */
     private Receipt receipt(long id, LocalDateTime submittedAt) {
         return new Receipt(Long.toString(id),submittedAt.atOffset(ZoneOffset.ofHours(8)).toString());
     }
+    /** 构造带字段反馈的业务校验错误。 */
     private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }

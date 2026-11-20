@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class ContactDirectoryController {
     private final ContactDirectoryMapper mapper;
 
+    /** 按部门和搜索词分页查询通讯录。 */
     @GetMapping
     public ApiResponse<PageResult<ContactDirectoryMapper.Contact>> list(
             @RequestParam(defaultValue = "1") @Min(1) long page,
@@ -34,6 +35,7 @@ public class ContactDirectoryController {
                 mapper.list(departmentCode, search, size, offset)));
     }
 
+    /** 查询指定员工的通讯录详情。 */
     @GetMapping("/{id}")
     public ApiResponse<ContactDirectoryMapper.Contact> detail(@PathVariable long id) {
         var contact = mapper.find(id);

@@ -29,12 +29,14 @@ public class TravelExpenseAttachmentService {
     public record FileData(String name, byte[] bytes) {}
     public record Metadata(String id, String name, long byteSize) {}
 
+    /** 校验草稿所有者后按上传顺序查询附件元数据。 */
     public java.util.List<Metadata> list(long employeeId, long draftId) {
         var owners = jdbc.query("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=?",(rs,n)->rs.getLong(1),draftId);
         if (owners.isEmpty() || owners.getFirst() != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         return jdbc.query("SELECT id,original_name,byte_size FROM oa_travel_expense_attachment WHERE draft_id=? ORDER BY created_at,id",(rs,n)->new Metadata(rs.getString(1),rs.getString(2),rs.getLong(3)),draftId);
     }
 
+    /** 锁定草稿后校验附件数量与内容，事务回滚时清理已写入文件。 */
     @Transactional
     public String upload(long employeeId, long draftId, MultipartFile file) throws IOException {
         var owners = jdbc.query("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=? FOR UPDATE", (rs,n)->rs.getLong(1),draftId);
@@ -61,6 +63,7 @@ public class TravelExpenseAttachmentService {
         Path target = root.resolve(id);
         Files.write(target,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            /** 事务回滚时删除本次上传的文件。 */
             @Override public void afterCompletion(int status) {
                 if (status != STATUS_COMMITTED) try { Files.deleteIfExists(target); } catch (IOException ignored) { /* orphan cleanup is operational */ }
             }
@@ -69,6 +72,7 @@ public class TravelExpenseAttachmentService {
         return id;
     }
 
+    /** 核对附件与当前员工的草稿归属后读取文件。 */
     public FileData download(long employeeId, String id) throws IOException {
         var rows = jdbc.query("SELECT f.original_name FROM oa_travel_expense_attachment f JOIN oa_travel_expense_draft d ON d.id=f.draft_id WHERE f.id=? AND d.applicant_id=?",(rs,n)->rs.getString(1),id,employeeId);
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -76,15 +80,18 @@ public class TravelExpenseAttachmentService {
         catch (IllegalArgumentException failure) { throw new ResponseStatusException(HttpStatus.NOT_FOUND); }
         return new FileData(rows.getFirst(),Files.readAllBytes(root().resolve(id)));
     }
+    /** 解析配置的报销附件存储目录。 */
     private Path root() {
         if (directory.isBlank()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"附件存储未配置");
         return Path.of(directory).toAbsolutePath().normalize();
     }
+    /** 根据文件签名识别允许上传的附件格式。 */
     private static String contentType(byte[] b) {
         if (b.length >= 5 && b[0]=='%' && b[1]=='P' && b[2]=='D' && b[3]=='F' && b[4]=='-') return "application/pdf";
         if (b.length >= 8 && (b[0]&255)==137 && b[1]=='P' && b[2]=='N' && b[3]=='G' && b[4]==13 && b[5]==10 && b[6]==26 && b[7]==10) return "image/png";
         if (b.length >= 3 && (b[0]&255)==255 && (b[1]&255)==216 && (b[2]&255)==255) return "image/jpeg";
         throw invalid("仅支持 PDF、PNG、JPG 文件");
     }
+    /** 返回附件校验失败的具体说明。 */
     private static BusinessException invalid(String message) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, message); }
 }

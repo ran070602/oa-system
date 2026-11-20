@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Select;
 
 @Mapper
 public interface EmployeeDirectoryMapper extends EmployeeDirectory {
+    /** 联查启用账号及其在职员工身份。 */
     @Override
     @Select("""
             SELECT e.id, e.employee_no, e.name, d.dept_code, d.name AS department_name,
@@ -16,6 +17,7 @@ public interface EmployeeDirectoryMapper extends EmployeeDirectory {
             """)
     Employee findActive(long userId);
 
+    /** 联查启用账号及其在职员工的个人与组织信息。 */
     @Override
     @Select("""
             SELECT e.employee_no, e.name, e.phone, e.email, d.dept_code AS department_code,

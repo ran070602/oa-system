@@ -24,6 +24,7 @@ public class TravelExpenseActionService {
     private final RuntimeService runtime;
     private final TaskService tasks;
 
+    /** 核对当前任务归属后，在同一事务内记录审批事件并推进流程。 */
     @Transactional
     public void complete(String taskId, long actorId, String actorNo, String actorName, String action, String comment) {
         if (!"APPROVE".equals(action) && !"REJECT".equals(action)) throw invalid("action");
@@ -53,6 +54,7 @@ public class TravelExpenseActionService {
         }
     }
 
+    /** 锁定申请后校验申请人身份和流程状态，再撤回流程。 */
     @Transactional
     public void withdraw(long applicationId, long actorId, String actorName) {
         var rows = jdbc.query("SELECT applicant_id,process_instance_id FROM oa_travel_expense_draft WHERE id=? FOR UPDATE", (rs, n) -> new Object[]{rs.getLong(1), rs.getString(2)}, applicationId);
@@ -66,6 +68,7 @@ public class TravelExpenseActionService {
         runtime.deleteProcessInstance(processId, "WITHDRAWN");
     }
 
+    /** 按审批历史区分本人已处理的任务与不可办理的任务。 */
     private void alreadyHandledOrForbidden(String taskId, long actorId) {
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM oa_travel_expense_event WHERE task_id=? AND actor_id=?", Long.class, taskId, actorId);
         if (count != null && count > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
@@ -73,6 +76,8 @@ public class TravelExpenseActionService {
         if (assigned != null && assigned > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
         throw forbidden();
     }
+    /** 构造无权执行业务操作的错误。 */
     private BusinessException forbidden() { return new BusinessException(ErrorCode.FORBIDDEN); }
+    /** 构造带字段反馈的业务校验错误。 */
     private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field, "请检查字段")); }
 }

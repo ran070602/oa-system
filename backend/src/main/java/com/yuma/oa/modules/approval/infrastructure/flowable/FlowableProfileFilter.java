@@ -8,11 +8,13 @@ import org.springframework.core.env.Environment;
 public class FlowableProfileFilter implements AutoConfigurationImportFilter, EnvironmentAware {
     private boolean enabled;
 
+    /** 保存用于判断流程引擎启用条件的启动环境。 */
     @Override
     public void setEnvironment(Environment environment) {
         enabled = environment.matchesProfiles("!test & !auth-only");
     }
 
+    /** 按当前 Profile 决定是否加载 Flowable 自动配置。 */
     @Override
     public boolean[] match(String[] candidates, AutoConfigurationMetadata metadata) {
         boolean[] matches = new boolean[candidates.length];

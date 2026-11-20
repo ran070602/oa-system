@@ -11,6 +11,7 @@ public interface OrganizationMapper {
     record EmployeeRow(long id, String employeeNo, String name, String deptCode,
                        String departmentName, String positionName, String employmentStatus) {}
 
+    /** 按组织顺序读取构树所需的部门行。 */
     @Select("""
             SELECT d.id,d.dept_code,d.name,d.parent_id,e.employee_no AS manager_employee_no,
                    e.name AS manager_name FROM org_department d
@@ -18,6 +19,7 @@ public interface OrganizationMapper {
             """)
     List<DepartmentRow> departments();
 
+    /** 读取匹配部门和搜索词的员工分页。 */
     @Select("""
             <script>
             SELECT e.id,e.employee_no,e.name,d.dept_code,d.name AS department_name,
@@ -35,6 +37,7 @@ public interface OrganizationMapper {
             """)
     List<EmployeeRow> employees(String departmentCode, String search, int size, long offset);
 
+    /** 统计同一筛选条件下的员工数。 */
     @Select("""
             <script>
             SELECT COUNT(*) FROM org_employee e JOIN org_department d ON d.id=e.department_id
@@ -48,6 +51,7 @@ public interface OrganizationMapper {
             """)
     long count(String departmentCode, String search);
 
+    /** 按主键读取员工及其组织归属。 */
     @Select("""
             SELECT e.id,e.employee_no,e.name,d.dept_code,d.name AS department_name,
                    p.name AS position_name,e.employment_status

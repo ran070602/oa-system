@@ -26,6 +26,7 @@ public class LeaveHistoryRepository {
                        String status, String submittedAt, LeaveQueryRepository.CurrentNode currentNode,
                        List<String> allowedActions, String taskId, String taskCreatedAt, String action, String handledAt, String comment) {}
 
+    /** 按当前员工的权限和参与关系读取单据详情。 */
     public Detail detail(long id, long actorId, String actorNo, boolean admin, boolean canDecide, boolean canWithdraw) {
         var owners = jdbc.query("SELECT applicant_id FROM oa_leave_application WHERE id=?", (rs,n) -> rs.getLong(1), id);
         if (owners.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -50,6 +51,7 @@ public class LeaveHistoryRepository {
         return new Detail(summary, summary.currentNode(), List.copyOf(history), current, List.copyOf(actions));
     }
 
+    /** 按办理时间查询当前员工的已办记录。 */
     public PageResult<Done> done(long actorId, long page, int size) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE actor_id=? AND action IN ('APPROVE','REJECT')", Long.class, actorId);

@@ -31,6 +31,7 @@ public class BusinessTripService {
 
     public record Receipt(String applicationId, String submittedAt) {}
 
+    /** 锁定申请人员工行，处理幂等重试和时段冲突后创建出差单及审批流程。 */
     @Transactional
     public Receipt submit(long employeeId, BusinessTripRequest request) {
         try {
@@ -70,6 +71,7 @@ public class BusinessTripService {
         return receipt(id,created);
     }
 
+    /** 计算用于区分幂等重试和同键换内容的出差表单指纹。 */
     private byte[] fingerprint(BusinessTripRequest request) {
         try {
             var data = mapper.writeValueAsString(new Object[]{request.businessType(), request.departureCity(), request.destinationCity(),
@@ -79,8 +81,10 @@ public class BusinessTripService {
             throw new IllegalStateException(e);
         }
     }
+    /** 按统一时区构造出差申请受理回执。 */
     private Receipt receipt(long id, java.time.LocalDateTime created) {
         return new Receipt(Long.toString(id),created.atOffset(java.time.ZoneOffset.ofHours(8)).toString());
     }
+    /** 构造带字段反馈的业务校验错误。 */
     private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }

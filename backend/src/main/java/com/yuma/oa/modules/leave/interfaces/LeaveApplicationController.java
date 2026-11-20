@@ -35,6 +35,7 @@ public class LeaveApplicationController {
     public record EstimatedNode(String nodeName, String assigneeName) {}
     public record Preview(long durationHours, List<EstimatedNode> estimatedNodes) {}
 
+    /** 以当前员工身份提交请假申请并返回受理回执。 */
     @PostMapping
     @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('leave.submit')")
     public ApiResponse<LeaveSubmissionService.Receipt> submit(@AuthenticationPrincipal Jwt jwt,
@@ -43,6 +44,7 @@ public class LeaveApplicationController {
         return ApiResponse.success(submissions.submit(employee.id(), request));
     }
 
+    /** 校验请假时间及事由后预览预计审批链，供提交前参考。 */
     @PostMapping("/preview")
     @org.springframework.security.access.prepost.PreAuthorize("hasAuthority('leave.submit')")
     public ApiResponse<Preview> preview(@AuthenticationPrincipal Jwt jwt, @RequestBody Request request) {

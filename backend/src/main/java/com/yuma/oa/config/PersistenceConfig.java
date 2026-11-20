@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class PersistenceConfig {
+    /** 安装 MySQL 分页拦截器并限制单页最大数量。 */
     @Bean
     MybatisPlusInterceptor mybatisPlusInterceptor() {
         var pagination = new PaginationInnerInterceptor(DbType.MYSQL);

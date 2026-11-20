@@ -35,6 +35,7 @@ public class LeaveSubmissionService {
                           String reason, String requestId) {}
     public record Receipt(String applicationId, String submittedAt) {}
 
+    /** 锁定申请人员工行，处理幂等重试和时段冲突后在同一事务中创建申请与流程。 */
     @Transactional
     public Receipt submit(long employeeId, Request request) {
         try { if (!UUID.fromString(request.requestId()).toString().equals(request.requestId())) throw new IllegalArgumentException(); }
@@ -83,6 +84,8 @@ public class LeaveSubmissionService {
         return receipt(id, created);
     }
 
+    /** 按统一时区构造申请受理回执。 */
     private Receipt receipt(long id, java.time.LocalDateTime created) { return new Receipt(Long.toString(id), created.atOffset(java.time.ZoneOffset.ofHours(8)).toString()); }
+    /** 构造带字段反馈的业务校验错误。 */
     private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field == null ? "request" : field, "请检查字段")); }
 }

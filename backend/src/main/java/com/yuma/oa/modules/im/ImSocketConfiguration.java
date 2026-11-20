@@ -35,6 +35,7 @@ public class ImSocketConfiguration {
     @Value("${oa.auth.web-origin}")
     private String webOrigin;
 
+    /** 注册 IM WebSocket 端点并配置来源校验。 */
     @EventListener
     public void register(ServletWebServerInitializedEvent event) throws jakarta.websocket.DeploymentException {
         var container = (ServerContainer) event.getApplicationContext().getServletContext()
@@ -42,11 +43,13 @@ public class ImSocketConfiguration {
         if (container == null) throw new IllegalStateException("IM requires a WebSocket container");
         container.addEndpoint(ServerEndpointConfig.Builder.create(ImEndpoint.class, "/api/v1/im/ws")
                 .configurator(new ServerEndpointConfig.Configurator() {
+                    /** 验证握手来源与配置的 Web 来源一致。 */
                     @Override
                     public boolean checkOrigin(String originHeaderValue) {
                         return webOrigin.equals(originHeaderValue);
                     }
 
+                    /** 为容器提供由当前配置管理的 IM 端点实例。 */
                     @Override
                     public <T> T getEndpointInstance(Class<T> endpointClass) {
                         return endpointClass.cast(new ImEndpoint());
@@ -55,6 +58,7 @@ public class ImSocketConfiguration {
     }
 
     public final class ImEndpoint extends Endpoint {
+        /** 等待客户端发送访问令牌以建立 IM 会话。 */
         @Override
         public void onOpen(Session session, EndpointConfig config) {
             session.setMaxTextMessageBufferSize(4096);
@@ -63,17 +67,20 @@ public class ImSocketConfiguration {
             session.addMessageHandler(String.class, token -> authenticate(session, token));
         }
 
+        /** 清除已关闭连接对应的认证状态。 */
         @Override
         public void onClose(Session session, CloseReason reason) {
             clients.remove(session);
         }
 
+        /** 清理异常连接并关闭会话。 */
         @Override
         public void onError(Session session, Throwable error) {
             disconnect(session);
         }
     }
 
+    /** 核对访问令牌、会话和员工身份后登记连接。 */
     private void authenticate(Session session, String token) {
         if (clients.containsKey(session)) {
             disconnect(session);
@@ -100,6 +107,7 @@ public class ImSocketConfiguration {
         }
     }
 
+    /** 事务提交后向受影响员工的有效连接发送更新提示。 */
     @TransactionalEventListener
     public void changed(ImService.Changed event) {
         clients.forEach((session, client) -> {
@@ -109,11 +117,13 @@ public class ImSocketConfiguration {
         });
     }
 
+    /** 定期关闭令牌或登录会话已失效的连接。 */
     @Scheduled(fixedDelay = 5000)
     public void closeInvalidSessions() {
         clients.forEach(this::valid);
     }
 
+    /** 检查连接仍开启且关联的访问令牌和登录会话有效。 */
     private boolean valid(Session session, Client client) {
         try {
             if (session.isOpen() && client.expiresAt().isAfter(Instant.now())) {
@@ -127,6 +137,7 @@ public class ImSocketConfiguration {
         return false;
     }
 
+    /** 经 WebSocket 向指定会话异步发送提示。 */
     private void send(Session session, String text) {
         try {
             session.getAsyncRemote().sendText(text, result -> {
@@ -137,6 +148,7 @@ public class ImSocketConfiguration {
         }
     }
 
+    /** 注销连接并释放 WebSocket 会话。 */
     private void disconnect(Session session) {
         clients.remove(session);
         try {

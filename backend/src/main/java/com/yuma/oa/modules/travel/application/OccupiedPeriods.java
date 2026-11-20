@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-/** Caller must hold the applicant row lock until its application and process are committed. */
+/** 调用方须持有申请人员工行锁，直至业务申请和流程一同提交。 */
 @Component
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
@@ -19,6 +19,7 @@ public class OccupiedPeriods {
     private final RuntimeService runtime;
     private final HistoryService history;
 
+    /** 在申请人行锁内检查请假和出差时段冲突，排除已驳回或撤回的申请。 */
     public void check(long applicantId, LocalDateTime start, LocalDateTime end) {
         for (String table : new String[]{"oa_leave_application", "oa_business_trip"}) {
             var processes = jdbc.query("SELECT process_instance_id FROM " + table

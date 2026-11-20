@@ -30,12 +30,15 @@ public class TravelExpenseQueryRepository {
     public record Done(Summary application, String taskId, String action, String handledAt, String comment) {}
     private static final String FROM = " FROM oa_travel_expense_draft a JOIN org_employee e ON e.id=a.applicant_id JOIN org_department d ON d.id=e.department_id JOIN ACT_HI_PROCINST h ON h.PROC_INST_ID_=a.process_instance_id LEFT JOIN ACT_RU_TASK t ON t.PROC_INST_ID_=a.process_instance_id LEFT JOIN ACT_HI_VARINST v ON v.PROC_INST_ID_=a.process_instance_id AND v.NAME_='leaveOutcome' LEFT JOIN org_employee assignee ON assignee.employee_no=t.ASSIGNEE_ ";
 
+    /** 按分页条件查询当前员工的申请。 */
     public PageResult<Summary> mine(long employeeId, long page, int size) {
         return query(" WHERE a.applicant_id=? AND (t.ID_ IS NOT NULL OR v.TEXT_ IN ('APPROVED','REJECTED','WITHDRAWN')) ", employeeId, page, size, false);
     }
+    /** 查询当前员工有权办理的待办任务。 */
     public PageResult<Summary> todo(String employeeNo, long page, int size) {
         return query(" WHERE t.ASSIGNEE_=? ", employeeNo, page, size, true);
     }
+    /** 按办理时间查询当前员工的已办记录。 */
     public PageResult<Done> done(long actorId, long page, int size) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         long total = java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*) FROM oa_travel_expense_event WHERE actor_id=? AND action IN ('APPROVE','REJECT')",Long.class,actorId));
@@ -49,6 +52,7 @@ public class TravelExpenseQueryRepository {
         }
         return new PageResult<>(page,size,total,records);
     }
+    /** 按当前员工的权限和参与关系读取单据详情。 */
     public Detail detail(long id, long actorId, String actorNo, boolean admin, boolean canDecide, boolean canWithdraw) {
         var owners = jdbc.query("SELECT applicant_id,requested_amount FROM oa_travel_expense_draft WHERE id=?",
                 (rs,n) -> new Object[]{rs.getLong(1),rs.getBigDecimal(2)}, id);
@@ -74,6 +78,7 @@ public class TravelExpenseQueryRepository {
         if (owner && canWithdraw && !task.isEmpty()) allowed.add("WITHDRAW");
         return new Detail(rows.getFirst(),(java.math.BigDecimal) owners.getFirst()[1],List.copyOf(events),assigned ? task.getFirst()[0] : null,List.copyOf(allowed));
     }
+    /** 查询符合范围条件的条数和当前页记录，并组装业务投影。 */
     private PageResult<Summary> query(String where, Object identity, long page, int size, boolean todo) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         long total = java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)" + FROM + where, Long.class, identity));

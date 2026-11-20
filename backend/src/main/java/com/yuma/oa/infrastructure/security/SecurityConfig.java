@@ -41,6 +41,7 @@ import org.slf4j.LoggerFactory;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
+    /** 读取并验证 JWT 的 HMAC 签名密钥。 */
     @Bean
     @Profile("!flowable-test")
     byte[] signingKey(Environment environment) {
@@ -49,9 +50,11 @@ public class SecurityConfig {
         return key;
     }
 
+    /** 使用系统签名密钥创建访问令牌编码器。 */
     @Bean @Profile("!flowable-test")
     JwtEncoder jwtEncoder(byte[] signingKey) { return new NimbusJwtEncoder(new ImmutableSecret<>(signingKey)); }
 
+    /** 创建访问令牌解码器并校验令牌类型和有效期。 */
     @Bean @Profile("!flowable-test")
     JwtDecoder jwtDecoder(byte[] signingKey) {
         var decoder = NimbusJwtDecoder.withSecretKey(new SecretKeySpec(signingKey, "HmacSHA256"))
@@ -61,6 +64,7 @@ public class SecurityConfig {
         return decoder;
     }
 
+    /** 配置正式接口的 Bearer 认证、跨域策略和访问规则。 */
     @Bean @Profile("!flowable-test")
     SecurityFilterChain applicationSecurity(HttpSecurity http, JwtDecoder decoder,
             EmployeeLoginService service, Environment environment, @Value("${oa.auth.web-origin}") String webOrigin) throws Exception {
@@ -73,6 +77,7 @@ public class SecurityConfig {
         var authPaths = Set.of("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout");
         boolean localDocumentation = environment.acceptsProfiles(Profiles.of("local"));
         var boundaryFilter = new OncePerRequestFilter() {
+            /** 在 Bearer 认证前校验来自浏览器的刷新和退出请求来源。 */
             @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                                        FilterChain chain) throws ServletException, IOException {
                 if ("POST".equals(request.getMethod()) && authPaths.contains(request.getRequestURI())
@@ -126,6 +131,7 @@ public class SecurityConfig {
                 .build();
     }
 
+    /** 为流程沙箱配置独立的接口访问范围。 */
     @Bean @Profile("flowable-test")
     SecurityFilterChain sandboxSecurity(HttpSecurity http) throws Exception {
         return http.csrf(csrf -> csrf.disable())
@@ -134,6 +140,7 @@ public class SecurityConfig {
                 .build();
     }
 
+    /** 为安全过滤链直接写出统一格式的错误响应。 */
     private void writeError(HttpServletResponse response, HttpStatus status, String code, String message) throws IOException {
         response.setStatus(status.value());
         response.setContentType("application/json;charset=UTF-8");

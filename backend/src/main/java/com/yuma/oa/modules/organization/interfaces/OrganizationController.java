@@ -29,6 +29,7 @@ public class OrganizationController {
                              String managerEmployeeNo, String managerName,
                              List<Department> children) {}
 
+    /** 构造部门树并检查组织层级完整性。 */
     @GetMapping("/departments/tree")
     public ApiResponse<List<Department>> tree() {
         var nodes = new LinkedHashMap<Long, Department>();
@@ -61,6 +62,7 @@ public class OrganizationController {
         return ApiResponse.success(roots);
     }
 
+    /** 按部门和搜索词分页查询组织员工。 */
     @PreAuthorize("hasAuthority('organization.manage')")
     @GetMapping("/employees")
     public ApiResponse<PageResult<OrganizationMapper.EmployeeRow>> employees(
@@ -78,6 +80,7 @@ public class OrganizationController {
                 mapper.employees(departmentCode, search, size, offset)));
     }
 
+    /** 按员工 ID 获取组织查询详情。 */
     @PreAuthorize("hasAuthority('organization.manage')")
     @GetMapping("/employees/{id}")
     public ApiResponse<OrganizationMapper.EmployeeRow> employee(@PathVariable long id) {

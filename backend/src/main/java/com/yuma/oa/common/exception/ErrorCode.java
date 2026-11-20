@@ -24,10 +24,12 @@ public enum ErrorCode {
         return status;
     }
 
+    /** 返回该错误的默认中文文案。 */
     public String message() {
         return message;
     }
 
+    /** 按框架返回的 HTTP 状态选取通用错误码。 */
     public static ErrorCode fromStatus(int status) {
         return switch (status) {
             case 400 -> INVALID_ARGUMENT;

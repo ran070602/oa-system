@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class AuditFieldHandler implements MetaObjectHandler {
+    /** 仅为声明了插入填充的持久化字段写入审计时间。 */
     @Override
     public void insertFill(MetaObject entity) {
         var now = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
@@ -15,6 +16,7 @@ public class AuditFieldHandler implements MetaObjectHandler {
         strictInsertFill(entity, "updatedAt", LocalDateTime.class, now);
     }
 
+    /** 更新实体时填充声明了更新填充的审计时间。 */
     @Override
     public void updateFill(MetaObject entity) {
         var info = findTableInfo(entity);

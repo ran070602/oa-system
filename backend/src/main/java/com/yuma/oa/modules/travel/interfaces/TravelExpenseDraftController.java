@@ -28,28 +28,33 @@ public class TravelExpenseDraftController {
     private final TravelExpenseAttachmentService attachments;
     public record Id(String id) {}
 
+    /** 列出当前员工最近的报销草稿。 */
     @GetMapping
     public ApiResponse<?> mine(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success(drafts.mine(login.current(Long.parseLong(jwt.getSubject())).id()));
     }
 
+    /** 查询当前员工指定草稿的附件列表。 */
     @GetMapping("/{draftId}/attachments")
     public ApiResponse<?> list(@AuthenticationPrincipal Jwt jwt, @PathVariable long draftId) {
         return ApiResponse.success(attachments.list(login.current(Long.parseLong(jwt.getSubject())).id(),draftId));
     }
 
+    /** 创建当前员工的报销草稿。 */
     @PostMapping
     @PreAuthorize("hasAuthority('leave.submit')")
     public ApiResponse<Id> create(@AuthenticationPrincipal Jwt jwt, @RequestBody TravelExpenseDraftService.Request request) {
         return ApiResponse.success(new Id(drafts.create(login.current(Long.parseLong(jwt.getSubject())).id(),request)));
     }
 
+    /** 为当前员工的报销草稿上传附件。 */
     @PostMapping(value="/{draftId}/attachments",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('leave.submit')")
     public ApiResponse<Id> upload(@AuthenticationPrincipal Jwt jwt, @PathVariable long draftId, @RequestPart("file") MultipartFile file) throws IOException {
         return ApiResponse.success(new Id(attachments.upload(login.current(Long.parseLong(jwt.getSubject())).id(),draftId,file)));
     }
 
+    /** 下载当前员工有权访问的草稿附件。 */
     @GetMapping("/attachments/{id}")
     public ResponseEntity<byte[]> download(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) throws IOException {
         var file = attachments.download(login.current(Long.parseLong(jwt.getSubject())).id(),id);

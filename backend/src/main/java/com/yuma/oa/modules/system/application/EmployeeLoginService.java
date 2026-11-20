@@ -42,6 +42,7 @@ public class EmployeeLoginService {
 
     public record LoginTokens(String accessToken, String refreshToken, long refreshSeconds) {}
 
+    /** 验证密码和在职状态，并创建可撤销的登录会话。 */
     @Transactional
     public LoginTokens authenticate(String loginName, String password) {
         var account = accounts.credentials(loginName);
@@ -58,12 +59,14 @@ public class EmployeeLoginService {
         return new LoginTokens(accessToken(account.id(), id), refresh, SESSION_SECONDS);
     }
 
+    /** 查询当前登录员工的个人信息。 */
     public EmployeeDirectory.Profile profile(long userId) {
         var profile = employees.findActiveProfile(userId);
         if (profile == null) throw unauthorized();
         return profile;
     }
 
+    /** 锁定账号后验证当前密码并更新凭据，撤销旧会话。 */
     @Transactional
     public void changePassword(long userId, String sessionId, String currentPassword, String newPassword,
                                String confirmPassword) {
@@ -83,6 +86,7 @@ public class EmployeeLoginService {
         sessions.revokeAll(userId);
     }
 
+    /** 锁定会话并轮换刷新令牌，处理允许窗口内的重复刷新。 */
     @Transactional
     public LoginTokens refresh(String token) {
         var session = lockedSession(token);
@@ -103,6 +107,7 @@ public class EmployeeLoginService {
         return new LoginTokens(accessToken(session.userId(), session.id()), replacement, remaining);
     }
 
+    /** 撤销刷新令牌关联的登录会话。 */
     @Transactional
     public void logout(String token) {
         var session = lockedSession(token);
@@ -114,11 +119,13 @@ public class EmployeeLoginService {
         sessions.revoke(session.id());
     }
 
+    /** 核对会话归属、有效期和撤销状态。 */
     public void validateSession(String id, long userId) {
         if (id == null || !sessions.active(id, userId)) throw unauthorized();
         current(userId);
     }
 
+    /** 从刷新令牌解析会话标识并锁定对应数据库记录。 */
     private AuthSessionMapper.Session lockedSession(String token) {
         if (token == null || !token.matches("[0-9a-f-]{36}\\.[A-Za-z0-9_-]{43}")) throw unauthorized();
         String id = token.substring(0, 36);
@@ -128,17 +135,20 @@ public class EmployeeLoginService {
         return session;
     }
 
+    /** 为指定会话生成随机刷新令牌。 */
     private String refreshToken(String id) {
         byte[] secret = new byte[32];
         random.nextBytes(secret);
         return id + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
     }
 
+    /** 计算数据库保存的令牌摘要。 */
     private byte[] digest(String token) {
         try { return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)); }
         catch (NoSuchAlgorithmException ex) { throw new IllegalStateException(ex); }
     }
 
+    /** 确定性地生成下一枚刷新令牌以支持短窗口内的并发重试。 */
     private String nextRefreshToken(String id, String token) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -150,6 +160,7 @@ public class EmployeeLoginService {
         }
     }
 
+    /** 为当前会话签发短期访问令牌。 */
     private String accessToken(long userId, String sessionId) {
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer("oa-system").subject(Long.toString(userId))
@@ -158,8 +169,10 @@ public class EmployeeLoginService {
                 .getTokenValue();
     }
 
+    /** 构造认证失败响应。 */
     private ResponseStatusException unauthorized() { return new ResponseStatusException(HttpStatus.UNAUTHORIZED); }
 
+    /** 查询账号绑定的当前有效员工，无有效员工时拒绝请求。 */
     public EmployeeDirectory.Employee current(Long userId) {
         if (userId == null || !accounts.enabled(userId)) throw unauthorized();
         var employee = employees.findActive(userId);
@@ -167,6 +180,8 @@ public class EmployeeLoginService {
         return employee;
     }
 
+    /** 查询账号的角色标识。 */
     public List<String> roles(long userId) { return accounts.roles(userId); }
+    /** 查询账号的权限点标识。 */
     public List<String> permissions(long userId) { return accounts.permissions(userId); }
 }

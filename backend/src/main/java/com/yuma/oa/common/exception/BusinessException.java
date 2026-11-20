@@ -22,6 +22,7 @@ public class BusinessException extends RuntimeException {
         this(errorCode, message, Map.of());
     }
 
+    /** 保存供 HTTP 异常处理器使用的错误码、文案和不可变字段反馈。 */
     private BusinessException(ErrorCode errorCode, String message, Map<String, String> fields) {
         super(message);
         this.errorCode = errorCode;

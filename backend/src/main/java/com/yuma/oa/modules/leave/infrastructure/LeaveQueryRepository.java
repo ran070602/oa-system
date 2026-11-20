@@ -23,19 +23,23 @@ public class LeaveQueryRepository {
                           long durationHours, String reason, String status, String submittedAt,
                           CurrentNode currentNode, List<String> allowedActions, String taskId, String taskCreatedAt) {}
 
+    /** 按分页条件查询当前员工的申请。 */
     public PageResult<Summary> mine(long employeeId, long page, int size) {
         return query(" WHERE a.applicant_id=? AND (t.ID_ IS NOT NULL OR v.TEXT_ IN ('APPROVED','REJECTED','WITHDRAWN')) ", employeeId, page, size, false);
     }
 
+    /** 查询当前员工有权办理的待办任务。 */
     public PageResult<Summary> todo(String employeeNo, long page, int size) {
         return query(" WHERE t.ASSIGNEE_=? ", employeeNo, page, size, true);
     }
 
+    /** 按主键读取申请及其当前审批状态。 */
     public Summary byId(long id) {
         var rows = query(" WHERE a.id=? AND (t.ID_ IS NOT NULL OR v.TEXT_ IN ('APPROVED','REJECTED','WITHDRAWN')) ", id, 1, 1, false).records();
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
+    /** 查询符合范围条件的条数和当前页记录，并组装业务投影。 */
     private PageResult<Summary> query(String where, Object identity, long page, int size, boolean todo) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         long total = java.util.Objects.requireNonNull(jdbc.queryForObject("SELECT COUNT(*)" + FROM + where, Long.class, identity));
@@ -54,6 +58,8 @@ public class LeaveQueryRepository {
         return new PageResult<>(page,size,total,rows);
     }
 
+    /** 以北京时间偏移输出时间戳。 */
     private String format(Timestamp value) { return value.toInstant().atOffset(ZoneOffset.ofHours(8)).toString(); }
+    /** 为数据库本地时间附加北京时间偏移。 */
     private String formatLocal(java.time.LocalDateTime value) { return value.atOffset(ZoneOffset.ofHours(8)).toString(); }
 }

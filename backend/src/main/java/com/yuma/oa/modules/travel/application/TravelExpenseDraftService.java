@@ -24,11 +24,13 @@ public class TravelExpenseDraftService {
     public record Request(String businessType, OffsetDateTime startTime, OffsetDateTime endTime, BigDecimal requestedAmount, String purpose, String requestId) {}
     public record Draft(String id, String businessType, String startTime, String endTime, BigDecimal requestedAmount, String purpose) {}
 
+    /** 按主键倒序查询当前申请人的最近报销草稿。 */
     public java.util.List<Draft> mine(long employeeId) {
         return jdbc.query("SELECT id,business_type,start_at,end_at,requested_amount,purpose FROM oa_travel_expense_draft WHERE applicant_id=? ORDER BY id DESC LIMIT 100",(rs,n) ->
                 new Draft(Long.toString(rs.getLong(1)),rs.getString(2),rs.getObject(3,java.time.LocalDateTime.class).atOffset(java.time.ZoneOffset.ofHours(8)).toString(),rs.getObject(4,java.time.LocalDateTime.class).atOffset(java.time.ZoneOffset.ofHours(8)).toString(),rs.getBigDecimal(5),rs.getString(6)),employeeId);
     }
 
+    /** 在申请人员工锁内校验幂等键并创建报销草稿。 */
     @Transactional
     public String create(long employeeId, Request request) {
         try { if (request.requestId() == null || !java.util.UUID.fromString(request.requestId()).toString().equals(request.requestId())) throw new IllegalArgumentException(); }
@@ -58,5 +60,6 @@ public class TravelExpenseDraftService {
         },keys);
         return java.util.Objects.requireNonNull(keys.getKey()).toString();
     }
+    /** 构造带字段反馈的业务校验错误。 */
     private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }
