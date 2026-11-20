@@ -172,19 +172,31 @@ async function submit() {
         <a-input v-model:value="model.title" :maxlength="SCHEDULE_TITLE_MAX" placeholder="例如：写测试报告" />
       </a-form-item>
 
-      <a-form-item label="开始" name="startDate">
-        <a-space>
-          <a-date-picker v-model:value="model.startDate" value-format="YYYY-MM-DD" :allow-clear="false" />
-          <a-time-picker v-model:value="model.startTime" value-format="HH:mm" format="HH:mm" :minute-step="5" />
-        </a-space>
-      </a-form-item>
+      <a-row :gutter="12">
+        <a-col :span="14">
+          <a-form-item label="开始日期" name="startDate">
+            <a-date-picker v-model:value="model.startDate" value-format="YYYY-MM-DD" :allow-clear="false" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+        <a-col :span="10">
+          <a-form-item label="开始时间" name="startTime">
+            <a-time-picker v-model:value="model.startTime" value-format="HH:mm" format="HH:mm" :minute-step="5" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+      </a-row>
 
-      <a-form-item label="结束" name="endDate">
-        <a-space>
-          <a-date-picker v-model:value="model.endDate" value-format="YYYY-MM-DD" :allow-clear="false" />
-          <a-time-picker v-model:value="model.endTime" value-format="HH:mm" format="HH:mm" :minute-step="5" />
-        </a-space>
-      </a-form-item>
+      <a-row :gutter="12">
+        <a-col :span="14">
+          <a-form-item label="结束日期" name="endDate">
+            <a-date-picker v-model:value="model.endDate" value-format="YYYY-MM-DD" :allow-clear="false" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+        <a-col :span="10">
+          <a-form-item label="结束时间" name="endTime">
+            <a-time-picker v-model:value="model.endTime" value-format="HH:mm" format="HH:mm" :minute-step="5" style="width: 100%" />
+          </a-form-item>
+        </a-col>
+      </a-row>
 
       <a-form-item label="描述" name="description">
         <a-textarea
