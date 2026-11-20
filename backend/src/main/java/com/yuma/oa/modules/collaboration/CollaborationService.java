@@ -1,6 +1,7 @@
 package com.yuma.oa.modules.collaboration;
 
 import com.yuma.oa.common.api.PageResult;
+import com.yuma.oa.modules.notification.NotificationService;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -22,6 +23,7 @@ public class CollaborationService {
 
     private static final ZoneId BEIJING = ZoneId.of("Asia/Shanghai");
     private final CollaborationMapper mapper;
+    private final NotificationService notifications;
 
     @Transactional(readOnly = true)
     public PageResult<CollaborationMapper.Report> reports(long employee, ReportScope scope, long page, int size) {
@@ -95,6 +97,7 @@ public class CollaborationService {
         }
         long id = mapper.lastInsertedId();
         mapper.recordTask(id, employee, TaskStatus.OPEN.name(), now);
+        if (employee != assignee) notifications.taskAssigned(assignee, title.strip());
         return task(employee, id);
     }
 
@@ -114,6 +117,9 @@ public class CollaborationService {
         };
         if (!allowed || mapper.changeTask(id, employee, previous.name(), next.name()) != 1) throw conflict();
         mapper.recordTask(id, employee, next.name(), LocalDateTime.now(BEIJING));
+        if (next == TaskStatus.COMPLETED && !task.creatorId().equals(actor)) {
+            notifications.taskCompleted(Long.parseLong(task.creatorId()), task.title());
+        }
         return task(employee, id);
     }
 

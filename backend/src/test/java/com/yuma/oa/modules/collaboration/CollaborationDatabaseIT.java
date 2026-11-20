@@ -157,6 +157,42 @@ class CollaborationDatabaseIT {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
     }
 
+    @Test void notificationsFollowTaskEventsAndArePrivateToTheRecipient() throws Exception {
+        long manager = employee(null);
+        long assignee = employee(manager);
+        String managerToken = bearer(manager);
+        String assigneeToken = bearer(assignee);
+        mvc.perform(get("/api/v1/notifications")).andExpect(status().isUnauthorized());
+        var task = service.createTask(manager, assignee, "Review test report", null, null);
+        assertUnread(assigneeToken, 1);
+        assertUnread(managerToken, 0);
+        var response = mvc.perform(get("/api/v1/notifications").param("unreadOnly", "true")
+                .header("Authorization", assigneeToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.records[0].body").value(task.title())).andReturn().getResponse();
+        String id = json.readTree(response.getContentAsByteArray()).at("/data/records/0/id").asText();
+        mvc.perform(post("/api/v1/notifications/{id}/read", id).header("Authorization", managerToken))
+                .andExpect(status().isNotFound());
+        assertUnread(assigneeToken, 1);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/v1/notifications/{id}/read", id).header("Authorization", assigneeToken))
+                    .andExpect(status().isOk());
+        }
+        assertUnread(assigneeToken, 0);
+        service.changeTask(assignee, Long.parseLong(task.id()), TaskStatus.COMPLETED);
+        assertUnread(managerToken, 1);
+        mvc.perform(post("/api/v1/notifications/read-all").header("Authorization", assigneeToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.updatedCount").value(0));
+        assertUnread(managerToken, 1);
+        mvc.perform(post("/api/v1/notifications/read-all").header("Authorization", managerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.updatedCount").value(1));
+        assertUnread(managerToken, 0);
+    }
+
+    private void assertUnread(String token, int count) throws Exception {
+        mvc.perform(get("/api/v1/notifications/unread-count").header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.unreadCount").value(count));
+    }
+
     private String bearer(long employeeId) throws Exception {
         String loginName = jdbc.queryForObject("""
                 SELECT u.login_name FROM sys_user u JOIN org_employee e ON e.user_id=u.id WHERE e.id=?
