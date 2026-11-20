@@ -2,6 +2,8 @@ package com.yuma.oa.modules.travel.application;
 
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.exception.ErrorCode;
+import com.yuma.oa.modules.travel.infrastructure.TravelExpenseAttachment;
+import com.yuma.oa.modules.travel.infrastructure.TravelExpenseAttachmentMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +13,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -23,7 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class TravelExpenseAttachmentService {
-    private final JdbcTemplate jdbc;
+    private final TravelExpenseAttachmentMapper attachments;
     @Value("${oa.attachments.directory:}") private String directory;
     private static final int LIMIT = 10 * 1024 * 1024;
     public record FileData(String name, byte[] bytes) {}
@@ -31,18 +32,17 @@ public class TravelExpenseAttachmentService {
 
     /** 校验草稿所有者后按上传顺序查询附件元数据。 */
     public java.util.List<Metadata> list(long employeeId, long draftId) {
-        var owners = jdbc.query("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=?",(rs,n)->rs.getLong(1),draftId);
-        if (owners.isEmpty() || owners.getFirst() != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        return jdbc.query("SELECT id,original_name,byte_size FROM oa_travel_expense_attachment WHERE draft_id=? ORDER BY created_at,id",(rs,n)->new Metadata(rs.getString(1),rs.getString(2),rs.getLong(3)),draftId);
+        Long owner = attachments.owner(draftId);
+        if (owner == null || owner != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return attachments.list(draftId);
     }
 
     /** 锁定草稿后校验附件数量与内容，事务回滚时清理已写入文件。 */
     @Transactional
     public String upload(long employeeId, long draftId, MultipartFile file) throws IOException {
-        var owners = jdbc.query("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=? FOR UPDATE", (rs,n)->rs.getLong(1),draftId);
-        if (owners.isEmpty() || owners.getFirst() != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM oa_travel_expense_attachment WHERE draft_id=?",Long.class,draftId);
-        if (count == null || count >= 5) throw invalid("每笔最多上传 5 个附件");
+        Long owner = attachments.lockOwner(draftId);
+        if (owner == null || owner != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (attachments.count(draftId) >= 5) throw invalid("每笔最多上传 5 个附件");
         if (file.isEmpty() || file.getSize() > LIMIT) throw invalid("附件大小必须大于 0 且不超过 10 MB");
         byte[] bytes = file.getBytes();
         if (bytes.length == 0 || bytes.length > LIMIT) throw invalid("附件大小无效");
@@ -68,17 +68,17 @@ public class TravelExpenseAttachmentService {
                 if (status != STATUS_COMMITTED) try { Files.deleteIfExists(target); } catch (IOException ignored) { /* orphan cleanup is operational */ }
             }
         });
-        jdbc.update("INSERT INTO oa_travel_expense_attachment(id,draft_id,original_name,content_type,byte_size) VALUES(?,?,?,?,?)",id,draftId,name,type,bytes.length);
+        attachments.insert(new TravelExpenseAttachment(id, draftId, name, type, bytes.length));
         return id;
     }
 
     /** 核对附件与当前员工的草稿归属后读取文件。 */
     public FileData download(long employeeId, String id) throws IOException {
-        var rows = jdbc.query("SELECT f.original_name FROM oa_travel_expense_attachment f JOIN oa_travel_expense_draft d ON d.id=f.draft_id WHERE f.id=? AND d.applicant_id=?",(rs,n)->rs.getString(1),id,employeeId);
-        if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        String name = attachments.findOwnedName(id, employeeId);
+        if (name == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         try { if (!UUID.fromString(id).toString().equals(id)) throw new IllegalArgumentException(); }
         catch (IllegalArgumentException failure) { throw new ResponseStatusException(HttpStatus.NOT_FOUND); }
-        return new FileData(rows.getFirst(),Files.readAllBytes(root().resolve(id)));
+        return new FileData(name, Files.readAllBytes(root().resolve(id)));
     }
     /** 解析配置的报销附件存储目录。 */
     private Path root() {

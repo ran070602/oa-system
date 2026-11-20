@@ -2,6 +2,7 @@ package com.yuma.oa.modules.travel;
 
 import com.yuma.oa.modules.travel.application.TravelExpenseAttachmentService;
 import com.yuma.oa.modules.travel.application.TravelExpenseDraftService;
+import com.yuma.oa.modules.travel.infrastructure.TravelExpenseQueryRepository;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
@@ -22,6 +23,7 @@ class TravelExpenseDatabaseIT {
     static final Path ROOT = Path.of(System.getProperty("java.io.tmpdir"),"oa-expense-test-"+java.util.UUID.randomUUID());
     @Autowired TravelExpenseDraftService drafts;
     @Autowired TravelExpenseAttachmentService attachments;
+    @Autowired TravelExpenseQueryRepository queries;
     @Autowired PlatformTransactionManager transactions;
     @Autowired com.yuma.oa.modules.travel.application.TravelExpenseSubmissionService submissions;
     @Autowired com.yuma.oa.modules.travel.application.TravelExpenseActionService actions;
@@ -40,13 +42,33 @@ class TravelExpenseDatabaseIT {
             var process = runtime.createProcessInstanceQuery().processInstanceBusinessKey("expense:" + id).singleResult();
             var task = tasks.createTaskQuery().processInstanceId(process.getId()).singleResult();
             assertThat(task.getAssignee()).isEqualTo("E002");
+            assertThat(queries.todo("E002", 1, 100).records()).anySatisfy(row -> {
+                assertThat(row.applicationId()).isEqualTo(Long.toString(id));
+                assertThat(row.taskId()).isEqualTo(task.getId());
+                assertThat(row.status()).isEqualTo("PENDING");
+            });
+            assertThat(queries.detail(id, 2, "E002", false, true, false).allowedActions())
+                    .containsExactly("APPROVE", "REJECT");
+            assertThatThrownBy(() -> queries.detail(id, 5, "E005", false, true, false))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("403");
             actions.complete(task.getId(), 2, "E002", "fixture", "APPROVE", null);
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(process.getId()).count()).isZero();
+            assertThat(queries.mine(3, 1, 100).records()).anySatisfy(row -> {
+                assertThat(row.applicationId()).isEqualTo(Long.toString(id));
+                assertThat(row.status()).isEqualTo("APPROVED");
+            });
+            assertThat(queries.done(2, 1, 100).records()).anySatisfy(row -> {
+                assertThat(row.taskId()).isEqualTo(task.getId());
+                assertThat(row.action()).isEqualTo("APPROVE");
+            });
+            assertThat(queries.detail(id, 2, "E002", false, true, false).history())
+                    .extracting(TravelExpenseQueryRepository.Event::action).containsExactly("SUBMIT", "APPROVE");
             tx.setRollbackOnly();
         });
     }
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url",()->"jdbc:mysql://127.0.0.1:3306/oa_auth_test");
+        p.add("spring.datasource.url",()->"jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
         p.add("spring.datasource.username",()->System.getenv("OA_AUTH_IT_USERNAME"));
         p.add("spring.datasource.password",()->System.getenv("OA_AUTH_IT_PASSWORD"));
         p.add("flowable.database-schema-update",()->"true");

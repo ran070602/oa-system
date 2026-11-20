@@ -38,7 +38,7 @@ class LeaveDatabaseIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:3306/oa_auth_test");
+        p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
         p.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
         p.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
         p.add("flowable.database-schema-update", () -> "true");

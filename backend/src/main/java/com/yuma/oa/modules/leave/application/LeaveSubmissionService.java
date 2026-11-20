@@ -3,7 +3,10 @@ package com.yuma.oa.modules.leave.application;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.leave.domain.LeaveRules;
+import com.yuma.oa.modules.leave.infrastructure.LeaveApplicationInsert;
+import com.yuma.oa.modules.leave.infrastructure.LeaveApplicationMapper;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
+import com.yuma.oa.modules.organization.infrastructure.ApplicantLockMapper;
 import com.yuma.oa.modules.travel.application.OccupiedPeriods;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,8 +19,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.RuntimeService;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class LeaveSubmissionService {
-    private final JdbcTemplate jdbc;
+    private final LeaveApplicationMapper applications;
+    private final ApplicantLockMapper applicants;
     private final RuntimeService runtime;
     private final ApproverDirectory approvers;
     private final OccupiedPeriods periods;
@@ -54,33 +56,29 @@ public class LeaveSubmissionService {
             }
             fingerprint = digest.digest();
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
-        jdbc.queryForObject("SELECT id FROM org_employee WHERE id=? FOR UPDATE", Long.class, employeeId);
-        var previous = jdbc.query("SELECT id, request_fingerprint, created_at FROM oa_leave_application WHERE applicant_id=? AND request_id=?", (rs, n) ->
-                Map.of("id", rs.getLong(1), "fingerprint", rs.getBytes(2), "created", rs.getObject(3, java.time.LocalDateTime.class)), employeeId, request.requestId());
-        if (!previous.isEmpty()) {
-            var row = previous.getFirst();
-            if (!MessageDigest.isEqual((byte[]) row.get("fingerprint"), fingerprint)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
-            return receipt((long) row.get("id"), (java.time.LocalDateTime) row.get("created"));
+        applicants.requireLock(employeeId);
+        var previous = applications.findRequest(employeeId, request.requestId());
+        if (previous != null) {
+            if (!MessageDigest.isEqual(previous.requestFingerprint(), fingerprint)) {
+                throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+            }
+            return receipt(previous.id(), previous.createdAt());
         }
         long hours;
         try { hours = LeaveRules.durationHours(request.leaveType(), request.startTime(), request.endTime(), Instant.now()); LeaveRules.checkReason(request.reason()); }
         catch (IllegalArgumentException e) { if ("startTimeInPast".equals(e.getMessage())) throw new BusinessException(ErrorCode.START_TIME_IN_PAST, Map.of("startTime", "请选择未来时间")); throw invalid(e.getMessage()); }
         var people = approvers.resolveLeaveApprovers(employeeId, hours);
         periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
-        var keys = new GeneratedKeyHolder();
-        jdbc.update(connection -> {
-            var statement = connection.prepareStatement("INSERT INTO oa_leave_application(applicant_id,start_at,end_at,reason,leave_type,request_id,request_fingerprint) VALUES(?,?,?,?,?,?,?)", java.sql.Statement.RETURN_GENERATED_KEYS);
-            statement.setLong(1, employeeId); statement.setObject(2, request.startTime().toLocalDateTime()); statement.setObject(3, request.endTime().toLocalDateTime());
-            statement.setString(4, request.reason()); statement.setString(5, request.leaveType()); statement.setString(6, request.requestId()); statement.setBytes(7, fingerprint);
-            return statement;
-        }, keys);
-        long id = java.util.Objects.requireNonNull(keys.getKey()).longValue();
+        var application = new LeaveApplicationInsert(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime(),
+                request.reason(), request.leaveType(), request.requestId(), fingerprint);
+        applications.insert(application);
+        long id = java.util.Objects.requireNonNull(application.getId());
         var vars = new HashMap<String,Object>();
         vars.put("firstApprover", people.getFirst().employeeNo());
         vars.put("secondApprover", people.size() > 1 ? people.get(1).employeeNo() : null);
         var process = runtime.startProcessInstanceByKey("oaLeaveV1", "leave:" + id, vars);
-        jdbc.update("UPDATE oa_leave_application SET process_instance_id=? WHERE id=?", process.getId(), id);
-        var created = jdbc.queryForObject("SELECT created_at FROM oa_leave_application WHERE id=?", java.time.LocalDateTime.class, id);
+        applications.linkProcess(id, process.getId());
+        var created = applications.createdAt(id);
         return receipt(id, created);
     }
 

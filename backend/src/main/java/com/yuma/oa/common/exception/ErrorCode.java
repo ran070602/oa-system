@@ -14,6 +14,7 @@ public enum ErrorCode {
     private final int status;
     private final String message;
 
+    /** 定义业务错误的默认 HTTP 状态和中文文案。 */
     ErrorCode(int status, String message) {
         this.status = status;
         this.message = message;

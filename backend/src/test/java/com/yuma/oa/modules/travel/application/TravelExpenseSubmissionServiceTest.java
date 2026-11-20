@@ -3,7 +3,6 @@ package com.yuma.oa.modules.travel.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -12,9 +11,9 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
-import java.sql.ResultSet;
+import com.yuma.oa.modules.organization.infrastructure.ApplicantLockMapper;
+import com.yuma.oa.modules.travel.infrastructure.TravelExpenseDraftMapper;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.flowable.engine.RuntimeService;
@@ -22,8 +21,6 @@ import org.flowable.engine.runtime.ProcessInstance;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
 /**
  * 差旅报销提交的审批人规则。
@@ -40,24 +37,24 @@ class TravelExpenseSubmissionServiceTest {
     private static final long EMPLOYEE_ID = 3L;
     private static final long DRAFT_ID = 5L;
 
-    private JdbcTemplate jdbc;
+    private TravelExpenseDraftMapper drafts;
     private RuntimeService runtime;
     private ApproverDirectory approvers;
     private TravelExpenseSubmissionService service;
 
     @BeforeEach
     void setUp() {
-        jdbc = mock(JdbcTemplate.class);
+        drafts = mock(TravelExpenseDraftMapper.class);
         runtime = mock(RuntimeService.class);
         approvers = mock(ApproverDirectory.class);
         // 真实容器里的 ObjectMapper 由 Spring Boot 注册了 JavaTimeModule；替身必须同样注册，
         // 否则指纹计算会因 OffsetDateTime 无法序列化而失败
         var mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-        service = new TravelExpenseSubmissionService(jdbc, runtime, approvers, mapper);
+        service = new TravelExpenseSubmissionService(drafts, mock(ApplicantLockMapper.class), runtime, approvers, mapper);
     }
 
     @Test
-    void 长时长报销只产生一级待办() throws Exception {
+    void 长时长报销只产生一级待办() {
         var requestId = UUID.randomUUID().toString();
         stubDraft(81, requestId);
         when(approvers.resolveImmediateApprover(EMPLOYEE_ID)).thenReturn(
@@ -81,33 +78,11 @@ class TravelExpenseSubmissionServiceTest {
     }
 
     /** 造一份「未提交」的草稿行，并让提交路径上的查询都命中替身。 */
-    private void stubDraft(long durationHours, String requestId) throws Exception {
-        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(EMPLOYEE_ID);
-        when(jdbc.queryForObject(contains("submitted_at"), eq(LocalDateTime.class), any(Object[].class)))
-                .thenReturn(LocalDateTime.of(2026, 11, 16, 12, 0));
-
-        var rs = mock(ResultSet.class);
+    private void stubDraft(long durationHours, String requestId) {
         var start = LocalDateTime.of(2026, 11, 2, 9, 0);
-        var end = start.plusHours(durationHours);
-        when(rs.getLong(1)).thenReturn(EMPLOYEE_ID);
-        when(rs.getString(2)).thenReturn("OTHER");
-        when(rs.getObject(3, LocalDateTime.class)).thenReturn(start);
-        when(rs.getObject(4, LocalDateTime.class)).thenReturn(end);
-        when(rs.getBigDecimal(5)).thenReturn(null);
-        when(rs.getString(6)).thenReturn("上海行程交通住宿");
-        when(rs.getString(7)).thenReturn(null);
-        when(rs.getString(8)).thenReturn(requestId);
-        when(rs.getBytes(9)).thenReturn(new byte[32]);
-        when(rs.getObject(10, LocalDateTime.class)).thenReturn(null);
-
-        @SuppressWarnings("unchecked")
-        RowMapper<Object> mapper = mock(RowMapper.class);
-        when(jdbc.query(contains("FROM oa_travel_expense_draft WHERE id=?"), any(RowMapper.class), any(Object[].class)))
-                .thenAnswer(invocation -> List.of(
-                        ((RowMapper<?>) invocation.getArgument(1)).mapRow(rs, 0)));
-        // 幂等键没有落在别的草稿上
-        when(jdbc.query(contains("id<>?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
-        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
-        assertThat(mapper).isNotNull();
+        when(drafts.lockDraft(DRAFT_ID)).thenReturn(new TravelExpenseDraftMapper.DraftRowForSubmission(
+                EMPLOYEE_ID, "OTHER", start, start.plusHours(durationHours), null, "上海行程交通住宿",
+                null, requestId, new byte[32], null));
+        when(drafts.submittedAt(DRAFT_ID)).thenReturn(LocalDateTime.of(2026, 11, 16, 12, 0));
     }
 }

@@ -4,8 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
+import com.yuma.oa.modules.organization.infrastructure.ApplicantLockMapper;
 import com.yuma.oa.modules.travel.domain.TravelExpenseRequest;
-import java.math.BigDecimal;
+import com.yuma.oa.modules.travel.infrastructure.TravelExpenseDraftMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -17,7 +18,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.RuntimeService;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,20 +34,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class TravelExpenseSubmissionService {
-    private final JdbcTemplate jdbc;
+    private final TravelExpenseDraftMapper drafts;
+    private final ApplicantLockMapper applicants;
     private final RuntimeService runtime;
     private final ApproverDirectory approvers;
     private final ObjectMapper mapper;
 
     public record Receipt(String applicationId, String submittedAt) {}
-
-    /** 草稿行，用于还原待复核的报销内容。 */
-    private record DraftRow(long applicantId, String businessType, LocalDateTime startAt, LocalDateTime endAt,
-            BigDecimal requestedAmount, String purpose, String processInstanceId, String requestId,
-            byte[] requestFingerprint, LocalDateTime submittedAt) {}
-
-    /** 幂等键落在其他草稿上时用于判断能否复用原单。 */
-    private record Previous(long id, String processInstanceId, byte[] requestFingerprint, LocalDateTime submittedAt) {}
 
     /** 依次锁定申请人和草稿，复核归属及幂等键后发起单级报销审批。 */
     @Transactional
@@ -56,12 +49,9 @@ public class TravelExpenseSubmissionService {
             if (requestId == null || !UUID.fromString(requestId).toString().equals(requestId)) throw new IllegalArgumentException();
         } catch (IllegalArgumentException failure) { throw invalid("requestId"); }
         // 先锁员工行（与出差/请假同一把锁），同一员工的提交动作串行化，避免并发重复启动流程
-        jdbc.queryForObject("SELECT id FROM org_employee WHERE id=? FOR UPDATE", Long.class, employeeId);
-        var rows = jdbc.query("SELECT applicant_id,business_type,start_at,end_at,requested_amount,purpose,process_instance_id,request_id,request_fingerprint,submitted_at FROM oa_travel_expense_draft WHERE id=? FOR UPDATE",
-                (rs,n) -> new DraftRow(rs.getLong(1),rs.getString(2),rs.getObject(3,LocalDateTime.class),rs.getObject(4,LocalDateTime.class),
-                        rs.getBigDecimal(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getBytes(9),rs.getObject(10,LocalDateTime.class)), draftId);
-        if (rows.isEmpty() || rows.getFirst().applicantId() != employeeId) throw new BusinessException(ErrorCode.NOT_FOUND, "报销单不存在");
-        var draft = rows.getFirst();
+        applicants.requireLock(employeeId);
+        var draft = drafts.lockDraft(draftId);
+        if (draft == null || draft.applicantId() != employeeId) throw new BusinessException(ErrorCode.NOT_FOUND, "报销单不存在");
         var request = new TravelExpenseRequest(draft.businessType(),draft.startAt().atOffset(ZoneOffset.ofHours(8)),
                 draft.endAt().atOffset(ZoneOffset.ofHours(8)),draft.requestedAmount(),draft.purpose(),requestId);
         byte[] fingerprint = fingerprint(request);
@@ -74,11 +64,8 @@ public class TravelExpenseSubmissionService {
             throw new BusinessException(ErrorCode.APPLICATION_STATE_CHANGED, "报销单已提交审批");
         }
         // 幂等键在同一申请人范围内唯一（uk_expense_draft_request）。键落在别的草稿上时只有在「同内容且已提交」时才复用原单
-        var previous = jdbc.query("SELECT id,process_instance_id,request_fingerprint,submitted_at FROM oa_travel_expense_draft WHERE applicant_id=? AND request_id=? AND id<>? FOR UPDATE",
-                (rs,n) -> new Previous(rs.getLong(1),rs.getString(2),rs.getBytes(3),rs.getObject(4,LocalDateTime.class)),
-                employeeId,requestId,draftId);
-        if (!previous.isEmpty()) {
-            var row = previous.getFirst();
+        var row = drafts.lockOtherRequest(employeeId, requestId, draftId);
+        if (row != null) {
             if (row.processInstanceId() != null && MessageDigest.isEqual(row.requestFingerprint(), fingerprint)) {
                 return receipt(row.id(), row.submittedAt());
             }
@@ -93,9 +80,8 @@ public class TravelExpenseSubmissionService {
         vars.put("secondApprover", null);
         var process = runtime.startProcessInstanceByKey("oaTravelExpenseV1", "expense:"+draftId, vars);
         // request_id/request_fingerprint 复用为提交幂等键：草稿创建幂等键与提交键同列，避免新增重复列
-        jdbc.update("UPDATE oa_travel_expense_draft SET process_instance_id=?,submitted_at=CURRENT_TIMESTAMP(3),request_id=?,request_fingerprint=? WHERE id=?",
-                process.getId(),requestId,fingerprint,draftId);
-        var submittedAt = jdbc.queryForObject("SELECT submitted_at FROM oa_travel_expense_draft WHERE id=?",LocalDateTime.class,draftId);
+        drafts.markSubmitted(draftId, process.getId(), requestId, fingerprint);
+        var submittedAt = drafts.submittedAt(draftId);
         return receipt(draftId,submittedAt);
     }
 

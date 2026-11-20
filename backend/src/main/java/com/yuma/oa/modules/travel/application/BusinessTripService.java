@@ -4,7 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
+import com.yuma.oa.modules.organization.infrastructure.ApplicantLockMapper;
 import com.yuma.oa.modules.travel.domain.BusinessTripRequest;
+import com.yuma.oa.modules.travel.infrastructure.BusinessTripInsert;
+import com.yuma.oa.modules.travel.infrastructure.BusinessTripMapper;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -14,8 +17,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.RuntimeService;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class BusinessTripService {
-    private final JdbcTemplate jdbc;
+    private final BusinessTripMapper applications;
+    private final ApplicantLockMapper applicants;
     private final RuntimeService runtime;
     private final ApproverDirectory approvers;
     private final OccupiedPeriods periods;
@@ -38,36 +40,30 @@ public class BusinessTripService {
             if (request.requestId() == null || !UUID.fromString(request.requestId()).toString().equals(request.requestId())) throw new IllegalArgumentException();
         } catch (IllegalArgumentException e) { throw invalid("requestId"); }
         byte[] fingerprint = fingerprint(request);
-        jdbc.queryForObject("SELECT id FROM org_employee WHERE id=? FOR UPDATE", Long.class, employeeId);
-        var existing = jdbc.query("SELECT id,request_fingerprint,created_at FROM oa_business_trip WHERE applicant_id=? AND request_id=?",
-                (rs,n) -> new Object[]{rs.getLong(1),rs.getBytes(2),rs.getObject(3,java.time.LocalDateTime.class)}, employeeId, request.requestId());
-        if (!existing.isEmpty()) {
-            var row = existing.getFirst();
-            if (!MessageDigest.isEqual((byte[]) row[1], fingerprint)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
-            return receipt((long)row[0], (java.time.LocalDateTime)row[2]);
+        applicants.requireLock(employeeId);
+        var previous = applications.findRequest(employeeId, request.requestId());
+        if (previous != null) {
+            if (!MessageDigest.isEqual(previous.requestFingerprint(), fingerprint)) {
+                throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+            }
+            return receipt(previous.id(), previous.createdAt());
         }
         long hours;
         try { hours = request.validate(Instant.now()); }
         catch (IllegalArgumentException e) { throw invalid(e.getMessage()); }
         var people = approvers.resolveLeaveApprovers(employeeId, hours);
         periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
-        var keys = new GeneratedKeyHolder();
-        jdbc.update(connection -> {
-            var statement = connection.prepareStatement("INSERT INTO oa_business_trip(applicant_id,business_type,departure_city,destination_city,start_at,end_at,estimated_amount,purpose,remark,request_id,request_fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?,?)", java.sql.Statement.RETURN_GENERATED_KEYS);
-            statement.setLong(1,employeeId); statement.setString(2,request.businessType());
-            statement.setString(3,request.departureCity()); statement.setString(4,request.destinationCity());
-            statement.setObject(5,request.startTime().toLocalDateTime()); statement.setObject(6,request.endTime().toLocalDateTime());
-            statement.setBigDecimal(7,request.estimatedAmount()); statement.setString(8,request.purpose());
-            statement.setString(9,request.remark()); statement.setString(10,request.requestId()); statement.setBytes(11,fingerprint);
-            return statement;
-        },keys);
-        long id = java.util.Objects.requireNonNull(keys.getKey()).longValue();
+        var application = new BusinessTripInsert(employeeId, request.businessType(), request.departureCity(), request.destinationCity(),
+                request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime(), request.estimatedAmount(),
+                request.purpose(), request.remark(), request.requestId(), fingerprint);
+        applications.insert(application);
+        long id = java.util.Objects.requireNonNull(application.getId());
         var vars = new HashMap<String,Object>();
         vars.put("firstApprover",people.getFirst().employeeNo());
         vars.put("secondApprover",people.size()>1 ? people.get(1).employeeNo() : null);
         var process = runtime.startProcessInstanceByKey("oaBusinessTripV1", "trip:"+id, vars);
-        jdbc.update("UPDATE oa_business_trip SET process_instance_id=? WHERE id=?",process.getId(),id);
-        var created = jdbc.queryForObject("SELECT created_at FROM oa_business_trip WHERE id=?",java.time.LocalDateTime.class,id);
+        applications.linkProcess(id, process.getId());
+        var created = applications.createdAt(id);
         return receipt(id,created);
     }
 

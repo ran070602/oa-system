@@ -38,9 +38,9 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));
     }
 
+    /** 统一返回类型转换和参数约束错误。 */
     @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
             jakarta.validation.ConstraintViolationException.class})
-    /** 统一返回类型转换和参数约束错误。 */
     ResponseEntity<ApiResponse<Void>> invalidInput() {
         return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));
     }
