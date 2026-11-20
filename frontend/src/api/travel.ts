@@ -110,6 +110,13 @@ export function submitTravelExpense(request: ExpenseSubmitRequest): Promise<Expe
   return postData('/v1/travel-expenses', request)
 }
 
+export function submitTravelExpenseForm(request: ExpenseDraftRequest, files: readonly File[]): Promise<ExpenseReceipt> {
+  const form = new FormData()
+  form.append('request', new Blob([JSON.stringify(request)], { type: 'application/json' }))
+  for (const file of files) form.append('files', file)
+  return postMultipart('/v1/travel-expenses', form, { timeout: 120_000 })
+}
+
 /* --------------------- 报销的审批侧查询与动作（审批中心用） --------------------- */
 
 /** 我的报销（本人视角，仅已提交的） */

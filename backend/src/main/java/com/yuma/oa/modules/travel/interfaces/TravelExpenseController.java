@@ -5,6 +5,12 @@ import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.system.application.EmployeeLoginService;
 import com.yuma.oa.modules.travel.application.TravelExpenseActionService;
+import com.yuma.oa.modules.travel.application.TravelExpenseAttachmentService;
+import com.yuma.oa.modules.travel.domain.TravelExpenseRequest;
+import java.io.IOException;
+import java.util.List;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
 import com.yuma.oa.modules.travel.application.TravelExpenseSubmissionService;
 import com.yuma.oa.modules.travel.infrastructure.TravelExpenseQueryRepository;
 import java.util.Map;
@@ -28,15 +34,25 @@ public class TravelExpenseController {
     private final TravelExpenseSubmissionService submissions;
     private final TravelExpenseActionService actions;
     private final TravelExpenseQueryRepository queries;
+    private final TravelExpenseAttachmentService attachments;
     /** 提交审批请求体：前端以字符串传草稿 ID，接口层校验格式后交给服务层。 */
     public record Submission(String draftId, String requestId) {}
     public record Decision(String action, String comment) {}
 
     /** 校验草稿 ID 后将当前员工的报销草稿提交审批。 */
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('leave.submit')")
     public ApiResponse<TravelExpenseSubmissionService.Receipt> submit(@AuthenticationPrincipal Jwt jwt, @RequestBody Submission submission) {
         return ApiResponse.success(submissions.submit(login.current(Long.parseLong(jwt.getSubject())).id(),draftId(submission.draftId()),submission.requestId()));
+    }
+
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('leave.submit')")
+    public ApiResponse<TravelExpenseSubmissionService.Receipt> submitForm(@AuthenticationPrincipal Jwt jwt,
+            @RequestPart("request") TravelExpenseRequest request,
+            @RequestPart(value = "files", required = false) List<MultipartFile> files) throws IOException {
+        return ApiResponse.success(submissions.submitForm(login.current(Long.parseLong(jwt.getSubject())).id(),
+                request, files == null ? List.of() : files, attachments));
     }
 
     /** 按分页条件查询当前员工的申请。 */

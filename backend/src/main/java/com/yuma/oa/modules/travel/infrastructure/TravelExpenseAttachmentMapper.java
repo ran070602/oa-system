@@ -14,7 +14,7 @@ public interface TravelExpenseAttachmentMapper extends BaseMapper<TravelExpenseA
     Long owner(long draftId);
 
     /** 锁定草稿并读取申请人，串行化同一草稿下的上传操作。 */
-    @Select("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=#{draftId} FOR UPDATE")
+    @Select("SELECT applicant_id FROM oa_travel_expense_draft WHERE id=#{draftId} AND process_instance_id IS NULL FOR UPDATE")
     @Options(flushCache = Options.FlushCachePolicy.TRUE)
     Long lockOwner(long draftId);
 

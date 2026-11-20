@@ -8,13 +8,7 @@
  * 校验展示口径与请假页一致：**红字只在字段被交互过、或点过提交之后出现**，
  * `:help` / `:validate-status` 只绑定显式累积的 `fieldErrors`，进页面不飘红。
  *
- * ## 与后端的分工（后端 `modules/travel`，前端不改接口设计）
- * - `POST /v1/travel-expense-drafts` 保存报销单，返回 `{id}`；
- * - `POST /v1/travel-expense-drafts/{id}/attachments` 上传凭证（**必须带 draftId**）；
- * - `POST /v1/travel-expenses` 提交审批，body `{draftId, requestId}`。
- *
- * 因此凭证附件的交互只能是「**先保存、再上传**」：保存拿到单号后附件字段才解锁。
- * 页面不出现「草稿」字样，也**不摆**「我的报销草稿」列表 —— 凭证附件只是本表单的一个字段。
+ * 表单与所选凭证通过同一次请求提交。
  *
  * 审批规则：**单级审批，只有部门负责人**（已确认的验收条件：71/72/73 小时都只产生一级待办、不产生总部待办），
  * 与请假/出差「按时长追加二级」的规则**不同**；审批人由后端解析，前端不参与；
@@ -24,14 +18,8 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FormInstance } from 'ant-design-vue'
 import { message } from 'ant-design-vue'
-import {
-  createExpenseDraft,
-  downloadExpenseAttachment,
-  getExpenseAttachments,
-  submitTravelExpense,
-  uploadExpenseAttachment,
-} from '../../api/travel'
-import type { ExpenseAttachment, ExpenseDraftRequest, ExpenseReceipt } from '../../types/travel'
+import { submitTravelExpenseForm } from '../../api/travel'
+import type { ExpenseDraftRequest, ExpenseReceipt } from '../../types/travel'
 import {
   ATTACHMENT_MAX_COUNT,
   TRIP_TYPE_OPTIONS,
@@ -70,17 +58,13 @@ const draft = reactive({
 const fieldErrors = ref<Record<string, string>>({})
 
 const submitting = ref(false)
-const savingApproval = ref(false)
 const formAlert = ref<TravelErrorInfo | null>(null)
 
-/** 已保存的报销单号。它存在时表单锁定，附件字段解锁 */
-const savedId = ref('')
 const receipt = ref<ExpenseReceipt | null>(null)
-
-/** 保存用的幂等键（内容不变则沿用），以及提交审批用的幂等键 */
-let saveRequestId = buildRequestId()
-let saveSnapshot = ''
-let approvalRequestId = ''
+const attachments = ref<File[]>([])
+let requestId = buildRequestId()
+let lastSnapshot = ''
+let attachmentRevision = 0
 
 const startWall = computed(() => normalizeWall(draft.startValue))
 const endWall = computed(() => normalizeWall(draft.endValue))
@@ -89,8 +73,7 @@ const durationHours = computed(() =>
 )
 const purposeBytes = computed(() => utf8ByteLength(draft.purpose))
 
-/** 保存后不再允许改表单：后端没有「更新报销单」端点，允许编辑会造成「改了但没保存」的错觉 */
-const formLocked = computed(() => Boolean(savedId.value))
+const formLocked = submitting
 
 function currentIssues() {
   return validateExpenseDraft({
@@ -155,168 +138,71 @@ const rules = computed(() => ({
   ],
 }))
 
-/* ------------------------------- 保存 ------------------------------- */
-
-function snapshot(): string {
-  return JSON.stringify([
-    draft.businessType,
-    startWall.value,
-    endWall.value,
-    draft.requestedAmount ?? null,
-    draft.purpose,
-  ])
-}
-
-async function onSave() {
+async function onSubmit() {
+  if (submitting.value) return
   formAlert.value = null
-
   const issues = currentIssues()
-  fieldErrors.value = { ...fieldErrors.value, ...issues.errors }
-
-  try {
-    await formRef.value?.validate()
-  } catch {
-    return
-  }
+  fieldErrors.value = { ...issues.errors }
   if (!issues.ok) {
-    formAlert.value = { scope: 'field', title: '填写内容有误', detail: '请按提示修正标红的字段后重新保存。' }
+    formAlert.value = { scope: 'field', title: '填写内容有误', detail: '请修正标红字段后重新提交。' }
     return
   }
-
-  const current = snapshot()
-  if (current !== saveSnapshot) {
-    saveRequestId = buildRequestId()
-    saveSnapshot = current
-  }
-
   const payload: ExpenseDraftRequest = {
     businessType: draft.businessType as ExpenseDraftRequest['businessType'],
     startTime: wallClockToWire(startWall.value),
     endTime: wallClockToWire(endWall.value),
     purpose: draft.purpose.trim(),
-    requestId: saveRequestId,
+    requestId,
   }
   if (draft.requestedAmount !== null && String(draft.requestedAmount) !== '') {
     payload.requestedAmount = Number(draft.requestedAmount)
   }
-
+  const snapshot = JSON.stringify({ ...payload, requestId: undefined, attachmentRevision })
+  if (snapshot !== lastSnapshot) {
+    requestId = buildRequestId()
+    lastSnapshot = snapshot
+  }
+  payload.requestId = requestId
   submitting.value = true
   try {
-    const result = await createExpenseDraft(payload)
-    savedId.value = result.id
-    approvalRequestId = buildRequestId()
-    message.success('已保存')
-    await loadAttachments(result.id)
+    receipt.value = await submitTravelExpenseForm(payload, attachments.value)
+    message.success('已提交审批')
   } catch (error) {
     const info = classifyTravelError(error)
     if (info.fieldErrors) fieldErrors.value = { ...fieldErrors.value, ...info.fieldErrors }
-    formAlert.value = info
+    formAlert.value = info.scope === 'network'
+      ? { ...info, detail: '提交结果尚未确认，请保持表单和凭证不变后重试，或到我的申请核对。' }
+      : info
   } finally {
     submitting.value = false
   }
 }
 
-/* ------------------------------- 提交审批 ------------------------------- */
-
-async function onSubmitApproval() {
-  formAlert.value = null
-  savingApproval.value = true
-  try {
-    receipt.value = await submitTravelExpense({ draftId: savedId.value, requestId: approvalRequestId })
-    message.success('已提交审批')
-  } catch (error) {
-    const status = (error as { status?: number } | null)?.status
-    if (status === 404) {
-      // 后端审批端点尚未部署：如实说明，不谎报已提交
-      formAlert.value = {
-        scope: 'unavailable',
-        title: '审批接口尚未接通',
-        detail: '报销单已保存，但后端还没有提供报销审批端点，本次未提交审批。',
-      }
-    } else {
-      formAlert.value = classifyTravelError(error)
-    }
-  } finally {
-    savingApproval.value = false
-  }
-}
-
 function restart() {
   receipt.value = null
-  savedId.value = ''
-  approvalRequestId = ''
-  saveSnapshot = ''
+  lastSnapshot = ''
   fieldErrors.value = {}
   formAlert.value = null
   attachments.value = []
-  attachmentsError.value = ''
   formRef.value?.resetFields()
   Object.assign(draft, { businessType: '', startValue: '', endValue: '', requestedAmount: null, purpose: '' })
 }
 
-/* ------------------------------- 凭证附件 ------------------------------- */
-
-const attachments = ref<ExpenseAttachment[]>([])
-const attachmentsLoading = ref(false)
-const attachmentsError = ref('')
-const uploading = ref(false)
-const downloadingId = ref('')
-
-async function loadAttachments(draftId: string) {
-  attachmentsLoading.value = true
-  attachmentsError.value = ''
-  try {
-    attachments.value = await getExpenseAttachments(draftId)
-  } catch (error) {
-    attachments.value = []
-    const info = classifyTravelError(error)
-    attachmentsError.value = `${info.title}：${info.detail}`
-  } finally {
-    attachmentsLoading.value = false
-  }
-}
-
-async function onPickFile(file: File) {
+function onPickFile(file: File) {
+  if (submitting.value) return false
   const issue = validateAttachmentLocal(file)
-  if (issue) {
-    message.error(issue)
-    return false
-  }
-  if (attachments.value.length >= ATTACHMENT_MAX_COUNT) {
-    message.error(`每笔最多上传 ${ATTACHMENT_MAX_COUNT} 个附件`)
-    return false
-  }
-  uploading.value = true
-  try {
-    await uploadExpenseAttachment(savedId.value, file)
-    message.success('凭证已上传')
-    await loadAttachments(savedId.value)
-  } catch (error) {
-    // 扩展名与内容是否一致只有后端能判，这里如实回显服务端原因
-    const info = classifyTravelError(error)
-    message.error(`${info.title}：${info.detail}`)
-  } finally {
-    uploading.value = false
+  if (issue) message.error(issue)
+  else if (attachments.value.length >= ATTACHMENT_MAX_COUNT) message.error(`每笔最多上传 ${ATTACHMENT_MAX_COUNT} 个附件`)
+  else {
+    attachments.value.push(file)
+    attachmentRevision++
   }
   return false
 }
 
-async function onDownload(item: ExpenseAttachment) {
-  downloadingId.value = item.id
-  try {
-    const blob = await downloadExpenseAttachment(item.id)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = item.name
-    link.click()
-    URL.revokeObjectURL(url)
-  } catch (error) {
-    const info = classifyTravelError(error)
-    message.error(`${info.title}：${info.detail}`)
-  } finally {
-    downloadingId.value = ''
-  }
+function removeFile(index: number) {
+  attachments.value.splice(index, 1)
+  attachmentRevision++
 }
 </script>
 
@@ -354,7 +240,7 @@ async function onDownload(item: ExpenseAttachment) {
         :description="formAlert.detail"
       />
 
-      <a-form ref="formRef" :model="draft" :rules="rules" layout="vertical" @finish="onSave">
+      <a-form ref="formRef" :model="draft" :rules="rules" layout="vertical" @finish="onSubmit">
         <a-form-item
           label="关联出差类型"
           name="businessType"
@@ -466,57 +352,31 @@ async function onDownload(item: ExpenseAttachment) {
 
         <!-- 凭证附件：本表单的一个字段，不是独立板块 -->
         <a-form-item label="凭证附件">
-          <template v-if="!savedId">
-            <div class="oa-expense__locked">
-              保存报销单后即可上传凭证（PDF / PNG / JPG，单个 ≤10MB，最多 {{ ATTACHMENT_MAX_COUNT }} 个）
-            </div>
-          </template>
-          <template v-else>
-            <a-space class="oa-expense__attach-bar">
-              <a-upload
-                :show-upload-list="false"
-                :before-upload="onPickFile"
-                accept=".pdf,.png,.jpg,.jpeg"
-              >
-                <a-button :loading="uploading">上传凭证</a-button>
-              </a-upload>
-              <span class="oa-expense__hint">
-                仅 PDF / PNG / JPG，单个 ≤10MB，最多 {{ ATTACHMENT_MAX_COUNT }} 个
-              </span>
-            </a-space>
-
-            <a-alert v-if="attachmentsError" type="error" show-icon :message="attachmentsError" />
-            <a-spin v-else :spinning="attachmentsLoading">
-              <a-list v-if="attachments.length" size="small" :data-source="attachments" class="oa-expense__attach-list">
-                <template #renderItem="{ item }">
-                  <a-list-item>
-                    <a-list-item-meta :title="item.name" :description="formatBytes(item.byteSize)" />
-                    <template #actions>
-                      <a-button type="link" size="small" :loading="downloadingId === item.id" @click="onDownload(item)">
-                        下载
-                      </a-button>
-                    </template>
-                  </a-list-item>
+          <a-space class="oa-expense__attach-bar">
+            <a-upload :show-upload-list="false" :before-upload="onPickFile"
+              :disabled="submitting" multiple accept=".pdf,.png,.jpg,.jpeg">
+              <a-button html-type="button" :disabled="submitting">选择凭证</a-button>
+            </a-upload>
+            <span class="oa-expense__hint">选填，PDF / PNG / JPG，单个 ≤10 MiB，最多 {{ ATTACHMENT_MAX_COUNT }} 个</span>
+          </a-space>
+          <a-list v-if="attachments.length" size="small" :data-source="attachments" class="oa-expense__attach-list">
+            <template #renderItem="{ item, index }">
+              <a-list-item>
+                <a-list-item-meta :title="item.name" :description="formatBytes(item.size)" />
+                <template #actions>
+                  <a-button type="link" html-type="button" size="small" :disabled="submitting" @click="removeFile(index)">移除</a-button>
                 </template>
-              </a-list>
-              <a-empty v-else description="尚未上传凭证" />
-            </a-spin>
-          </template>
+              </a-list-item>
+            </template>
+          </a-list>
         </a-form-item>
 
         <a-form-item>
           <a-space>
-            <a-button v-if="!savedId" type="primary" html-type="submit" :loading="submitting">保存</a-button>
-            <template v-else>
-              <a-button type="primary" :loading="savingApproval" @click="onSubmitApproval">提交审批</a-button>
-              <a-button :disabled="savingApproval" @click="restart">重新填写</a-button>
-            </template>
-            <a-button :disabled="submitting || savingApproval" @click="router.push('/apply')">返回</a-button>
+            <a-button type="primary" html-type="submit" :loading="submitting" :disabled="submitting">提交审批</a-button>
+            <a-button html-type="button" :disabled="submitting" @click="router.push('/apply')">返回</a-button>
           </a-space>
-          <div v-if="submitting" class="oa-expense__hint">正在保存，请勿重复点击。</div>
-          <div v-else-if="savedId" class="oa-expense__hint">
-            报销单号 {{ savedId }} 已保存；确认凭证无误后提交审批。
-          </div>
+          <div v-if="submitting" class="oa-expense__hint" role="status">正在提交，请勿重复点击。</div>
         </a-form-item>
       </a-form>
     </a-card>

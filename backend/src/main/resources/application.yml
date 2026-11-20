@@ -5,7 +5,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 10MB
-      max-request-size: 11MB
+      max-request-size: 52MB
   liquibase:
     enabled: false
   application:

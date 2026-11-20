@@ -30,6 +30,42 @@ class TravelExpenseDatabaseIT {
     @Autowired org.flowable.engine.TaskService tasks;
     @Autowired org.flowable.engine.RuntimeService runtime;
 
+    @Test void directSubmissionBindsFilesAndReplaysWithoutStartingAnotherProcess() throws Exception {
+        var start = OffsetDateTime.parse("2020-01-01T09:00:00+08:00");
+        var key = java.util.UUID.randomUUID().toString();
+        var request = new com.yuma.oa.modules.travel.domain.TravelExpenseRequest("OTHER", start, start.plusHours(72), null, "fixture", key);
+        var file = new MockMultipartFile("files", "receipt.pdf", "application/pdf", "%PDF-test".getBytes());
+        var modified = new MockMultipartFile("files", "receipt.pdf", "application/pdf", "%PDF-updated".getBytes());
+        var ids = new String[2];
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            try {
+                var receipt = submissions.submitForm(3, request, java.util.List.of(file), attachments);
+                ids[0] = receipt.applicationId();
+                assertThat(submissions.submitForm(3, request, java.util.List.of(file), attachments)).isEqualTo(receipt);
+                var files = attachments.list(3, Long.parseLong(ids[0]));
+                assertThat(files).hasSize(1);
+                ids[1] = files.getFirst().id();
+                assertThat(attachments.download(3, ids[1]).bytes()).isEqualTo(file.getBytes());
+                var process = runtime.createProcessInstanceQuery().processInstanceBusinessKey("expense:" + ids[0]).singleResult();
+                assertThat(tasks.createTaskQuery().processInstanceId(process.getId()).singleResult().getAssignee()).isEqualTo("E002");
+                tx.setRollbackOnly();
+            } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        });
+        assertThat(Files.exists(ROOT.resolve(ids[1]))).isFalse();
+        assertThat(runtime.createProcessInstanceQuery().processInstanceBusinessKey("expense:" + ids[0]).count()).isZero();
+        assertThatThrownBy(() -> attachments.list(3, Long.parseLong(ids[0])))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+
+        new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+            assertThatThrownBy(() -> {
+                submissions.submitForm(3, request, java.util.List.of(file), attachments);
+                submissions.submitForm(3, request, java.util.List.of(modified), attachments);
+            }).isInstanceOfSatisfying(com.yuma.oa.common.exception.BusinessException.class, failure ->
+                    assertThat(failure.code()).isEqualTo("IDEMPOTENCY_KEY_REUSED"));
+            tx.setRollbackOnly();
+        });
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {71, 72, 73})
     void departmentApprovalEndsExpenseProcess(int hours) {

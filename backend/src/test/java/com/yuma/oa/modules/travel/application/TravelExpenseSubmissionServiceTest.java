@@ -84,5 +84,6 @@ class TravelExpenseSubmissionServiceTest {
                 EMPLOYEE_ID, "OTHER", start, start.plusHours(durationHours), null, "上海行程交通住宿",
                 null, requestId, new byte[32], null));
         when(drafts.submittedAt(DRAFT_ID)).thenReturn(LocalDateTime.of(2026, 11, 16, 12, 0));
+        when(drafts.markSubmitted(eq(DRAFT_ID), anyString(), anyString(), any())).thenReturn(1);
     }
 }

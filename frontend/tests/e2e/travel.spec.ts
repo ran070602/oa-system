@@ -19,8 +19,6 @@ const TRIP_TODO_URL = /\/api\/v1\/business-trips\/todo/
 const EXPENSE_CREATE_URL = /\/api\/v1\/travel-expense-drafts$/
 const EXPENSE_LIST_URL = /\/api\/v1\/travel-expense-drafts$/
 const EXPENSE_SUBMIT_URL = /\/api\/v1\/travel-expenses$/
-const ATTACH_LIST_URL = /\/api\/v1\/travel-expense-drafts\/\d+\/attachments$/
-const ATTACH_UPLOAD_URL = /\/api\/v1\/travel-expense-drafts\/\d+\/attachments$/
 
 function ok(data: unknown) {
   return { status: 200, contentType: 'application/json', body: JSON.stringify({ code: 'OK', message: '成功', data, traceId: 't' }) }
@@ -248,139 +246,63 @@ test('出差页：今天内已过去的钟点被本地拦下且不发起请求',
   expect(called).toBe(0)
 })
 
-/* ====================== 需求 3：报销页结构与先保存 ====================== */
-
-test('报销页：凭证附件是表单字段，保存前锁定、保存后解锁', async ({ page }) => {
-  await page.route(EXPENSE_CREATE_URL, async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill(ok({ id: '41' }))
-    else await route.fulfill(ok([]))
+test('报销页：凭证与表单一起提交，失败保留内容，原样重试复用请求标识', async ({ page }) => {
+  let drafts = 0
+  const bodies: string[] = []
+  await page.route(EXPENSE_CREATE_URL, (route) => {
+    drafts++
+    return route.fulfill(ok({ id: '41' }))
   })
-  await page.route(ATTACH_LIST_URL, (r) => r.fulfill(ok([])))
-
+  await page.route(EXPENSE_SUBMIT_URL, async (route) => {
+    expect(route.request().headers()['content-type']).toMatch(/multipart\/form-data;.*boundary=/)
+    bodies.push(route.request().postData() ?? '')
+    await route.fulfill(bodies.length === 1
+      ? fail(503, 'INTERNAL_ERROR', '附件存储未配置')
+      : ok({ applicationId: '55', submittedAt: '2026-11-16T12:30:00+08:00' }))
+  })
   await login(page)
   await openApply(page, '差旅报销')
-
-  // 附件是表单里的一个 label，不是一个独立卡片
-  const attachItem = page.locator('.ant-form-item').filter({ hasText: '凭证附件' }).first()
-  await expect(attachItem).toBeVisible()
-  await expect(attachItem.getByText(/保存报销单后即可上传凭证/)).toBeVisible()
-  await expect(page.getByRole('button', { name: '上传凭证' })).toHaveCount(0)
-
-  // 填表 → 保存
+  await expect(page.getByRole('button', { name: /^保\s*存$/ })).toHaveCount(0)
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'receipt.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-test'),
+  })
+  await expect(page.getByText('receipt.pdf', { exact: true })).toBeVisible()
+  expect(bodies).toHaveLength(0)
   await page.getByText('项目实施', { exact: true }).click()
   await fillPicker(page, '选择开始时间（整点）', `${day(-6)} 09:00`)
   await fillPicker(page, '选择结束时间（整点）', `${day(-4)} 18:00`)
-  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('上海行程交通住宿')
-  await page.waitForTimeout(500)
-  await page.getByRole('button', { name: /^保\s*存$/ }).click()
-
-  // 保存后：附件字段解锁 + 出现提交审批
-  // 注意 antd Upload 会把按钮再包一层 span[role=button]，所以取第一个匹配
-  await expect(page.getByRole('button', { name: '上传凭证' }).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: /提交审批/ }).first()).toBeVisible()
-  await expect(page.getByText(/报销单号 41 已保存/)).toBeVisible()
-})
-
-test('报销页：提交审批走 /v1/travel-expenses，成功后显示申请编号', async ({ page }) => {
-  let submitBody: Record<string, unknown> | null = null
-  await page.route(EXPENSE_CREATE_URL, async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill(ok({ id: '43' }))
-    else await route.fulfill(ok([]))
-  })
-  await page.route(ATTACH_LIST_URL, (r) => r.fulfill(ok([])))
-  await page.route(EXPENSE_SUBMIT_URL, async (route) => {
-    submitBody = route.request().postDataJSON() as Record<string, unknown>
-    await route.fulfill(ok({ applicationId: '55', submittedAt: '2026-11-16T12:30:00+08:00' }))
-  })
-
-  await login(page)
-  await openApply(page, '差旅报销')
-  await page.getByText('其他', { exact: true }).click()
-  await fillPicker(page, '选择开始时间（整点）', `${day(-3)} 09:00`)
-  await fillPicker(page, '选择结束时间（整点）', `${day(-2)} 18:00`)
-  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('提交审批联调')
-  await page.waitForTimeout(400)
-  await page.getByRole('button', { name: /^保\s*存$/ }).click()
-  await expect(page.getByText(/报销单号 43 已保存/)).toBeVisible()
-
+  const purpose = page.getByPlaceholder('请说明本次报销对应的行程与费用构成')
+  await purpose.fill('已完成行程')
+  await page.getByRole('button', { name: /提交审批/ }).click()
+  await expect(page.locator('.ant-alert')).toBeVisible()
+  await expect(purpose).toHaveValue('已完成行程')
+  await expect(page.getByText('receipt.pdf', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /提交审批/ }).click()
   await expect(page.getByText('差旅报销已提交审批', { exact: true })).toBeVisible()
-  // 报销是**单级审批**（只有部门负责人）：文案不能写成「与请假一致」，请假会按时长追加二级
-  await expect(page.getByText(/已进入审批流程（由部门负责人审批）/)).toBeVisible()
-
-  expect(submitBody).not.toBeNull()
-  expect(String(submitBody!.draftId)).toBe('43')
-  expect(String(submitBody!.requestId)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4/)
+  expect(drafts).toBe(0)
+  expect(bodies).toHaveLength(2)
+  for (const body of bodies) {
+    expect(body).toContain('name="request"')
+    expect(body).toContain('name="files"; filename="receipt.pdf"')
+  }
+  const key = (body: string) => body.match(/"requestId":"([a-f0-9-]{36})"/)?.[1]
+  expect(key(bodies[0]!)).toBeTruthy()
+  expect(key(bodies[1]!)).toBe(key(bodies[0]!))
 })
 
-test('报销页：审批端点未接通（404）时如实提示，不谎报已提交', async ({ page }) => {
-  await page.route(EXPENSE_CREATE_URL, async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill(ok({ id: '44' }))
-    else await route.fulfill(ok([]))
+test('报销页：没有凭证也可以直接提交', async ({ page }) => {
+  await page.route(EXPENSE_SUBMIT_URL, async (route) => {
+    const body = route.request().postData() ?? ''
+    expect(body).toContain('name="request"')
+    expect(body).not.toContain('name="files"')
+    await route.fulfill(ok({ applicationId: '56', submittedAt: '2026-11-16T12:30:00+08:00' }))
   })
-  await page.route(ATTACH_LIST_URL, (r) => r.fulfill(ok([])))
-  await page.route(EXPENSE_SUBMIT_URL, (r) => r.fulfill(fail(404, 'NOT_FOUND', '不存在')))
-
-  await login(page)
-  await openApply(page, '差旅报销')
-  await page.getByText('其他', { exact: true }).click()
-  await fillPicker(page, '选择开始时间（整点）', `${day(-3)} 09:00`)
-  await fillPicker(page, '选择结束时间（整点）', `${day(-2)} 18:00`)
-  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('未接通测试')
-  await page.waitForTimeout(400)
-  await page.getByRole('button', { name: /^保\s*存$/ }).click()
-  await expect(page.getByText(/报销单号 44 已保存/)).toBeVisible()
-
-  await page.getByRole('button', { name: /提交审批/ }).click()
-  await expect(page.getByText('审批接口尚未接通')).toBeVisible()
-  await expect(page.getByText('差旅报销已提交审批', { exact: true })).toHaveCount(0)
-})
-
-test('报销页：保存报销单允许过去时间（后端 allowPast=true），与出差规则不同', async ({ page }) => {
-  let called = 0
-  await page.route(EXPENSE_CREATE_URL, async (route) => {
-    if (route.request().method() === 'POST') {
-      called += 1
-      await route.fulfill(ok({ id: '45' }))
-    } else await route.fulfill(ok([]))
-  })
-  await page.route(ATTACH_LIST_URL, (r) => r.fulfill(ok([])))
-
   await login(page)
   await openApply(page, '差旅报销')
   await page.getByText('项目实施', { exact: true }).click()
   await fillPicker(page, '选择开始时间（整点）', `${day(-6)} 09:00`)
-  await fillPicker(page, '选择结束时间（整点）', `${day(-5)} 18:00`)
-  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('已完成行程')
-  await page.waitForTimeout(400)
-  await page.getByRole('button', { name: /^保\s*存$/ }).click()
-
-  expect(called).toBe(1)
-  await expect(page.getByText(/不能早于当前时间/)).toHaveCount(0)
-})
-
-test('报销页：附件上传走真实端点，失败时如实回显服务端原因', async ({ page }) => {
-  await page.route(EXPENSE_CREATE_URL, async (route) => {
-    if (route.request().method() === 'POST') await route.fulfill(ok({ id: '46' }))
-    else await route.fulfill(ok([]))
-  })
-  await page.route(ATTACH_LIST_URL, (r) => r.fulfill(ok([])))
-  await page.route(ATTACH_UPLOAD_URL, (r) => r.fulfill(fail(503, '', '附件存储未配置')))
-
-  await login(page)
-  await openApply(page, '差旅报销')
-  await page.getByText('其他', { exact: true }).click()
-  await fillPicker(page, '选择开始时间（整点）', `${day(-2)} 09:00`)
-  await fillPicker(page, '选择结束时间（整点）', `${day(-1)} 09:00`)
-  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('附件失败测试')
-  await page.waitForTimeout(400)
-  await page.getByRole('button', { name: /^保\s*存$/ }).click()
-  await expect(page.getByText(/报销单号 46 已保存/)).toBeVisible()
-
-  await page.locator('input[type="file"]').setInputFiles({
-    name: '发票.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
-  })
-  await expect(page.getByText(/附件存储未配置/)).toBeVisible()
+  await fillPicker(page, '选择结束时间（整点）', `${day(-4)} 18:00`)
+  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('无凭证报销')
+  await page.getByRole('button', { name: /提交审批/ }).click()
+  await expect(page.getByText('差旅报销已提交审批', { exact: true })).toBeVisible()
 })

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
+@Slf4j
 public class TravelExpenseAttachmentService {
     private final TravelExpenseAttachmentMapper attachments;
     @Value("${oa.attachments.directory:}") private String directory;
@@ -38,11 +40,17 @@ public class TravelExpenseAttachmentService {
     }
 
     /** 锁定草稿后校验附件数量与内容，事务回滚时清理已写入文件。 */
-    @Transactional
+    @Transactional(rollbackFor = IOException.class)
     public String upload(long employeeId, long draftId, MultipartFile file) throws IOException {
         Long owner = attachments.lockOwner(draftId);
         if (owner == null || owner != employeeId) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if (attachments.count(draftId) >= 5) throw invalid("每笔最多上传 5 个附件");
+        return store(draftId, prepare(file));
+    }
+
+    record Prepared(String name, String type, byte[] bytes) {}
+
+    Prepared prepare(MultipartFile file) throws IOException {
         if (file.isEmpty() || file.getSize() > LIMIT) throw invalid("附件大小必须大于 0 且不超过 10 MB");
         byte[] bytes = file.getBytes();
         if (bytes.length == 0 || bytes.length > LIMIT) throw invalid("附件大小无效");
@@ -57,18 +65,26 @@ public class TravelExpenseAttachmentService {
                 && !(type.equals("image/jpeg") && (lower.endsWith(".jpg") || lower.endsWith(".jpeg")))) {
             throw invalid("文件扩展名与内容类型不一致");
         }
+        return new Prepared(name, type, bytes);
+    }
+
+    String store(long draftId, Prepared file) throws IOException {
         Path root = root();
         Files.createDirectories(root);
         String id = UUID.randomUUID().toString();
         Path target = root.resolve(id);
-        Files.write(target,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            /** 事务回滚时删除本次上传的文件。 */
-            @Override public void afterCompletion(int status) {
-                if (status != STATUS_COMMITTED) try { Files.deleteIfExists(target); } catch (IOException ignored) { /* orphan cleanup is operational */ }
-            }
-        });
-        attachments.insert(new TravelExpenseAttachment(id, draftId, name, type, bytes.length));
+        try (var stream = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        try { Files.deleteIfExists(target); }
+                        catch (IOException failure) { log.warn("Failed to remove rolled-back expense attachment {}", id); }
+                    }
+                }
+            });
+            stream.write(file.bytes());
+        }
+        attachments.insert(new TravelExpenseAttachment(id, draftId, file.name(), file.type(), file.bytes().length));
         return id;
     }
 
