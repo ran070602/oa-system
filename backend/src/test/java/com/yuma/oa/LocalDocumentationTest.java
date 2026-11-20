@@ -28,6 +28,7 @@ class LocalDocumentationTest {
     @MockitoBean OrganizationMapper organization;
     @MockitoBean com.yuma.oa.modules.organization.infrastructure.ContactDirectoryMapper contacts;
     @MockitoBean AuthSessionMapper sessions;
+    @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
     @MockitoBean EmployeeLoginService loginService;
     @Autowired MockMvc mvc;

@@ -98,6 +98,7 @@ public class SecurityConfig {
                         .requestMatchers("/doc.html", "/springdoc-plus-ui/**", "/springdoc-plus-gateway/**")
                         .access((authentication, context) -> new AuthorizationDecision(environment.acceptsProfiles(Profiles.of("local"))))
                         .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/info", "/actuator/health").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/im/ws").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.bearerTokenResolver(request ->

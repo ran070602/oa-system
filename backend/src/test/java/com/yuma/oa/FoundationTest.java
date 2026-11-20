@@ -32,6 +32,7 @@ class FoundationTest {
     @MockitoBean OrganizationMapper organization;
     @MockitoBean com.yuma.oa.modules.organization.infrastructure.ContactDirectoryMapper contacts;
     @MockitoBean AuthSessionMapper sessions;
+    @MockitoBean org.springframework.jdbc.core.JdbcTemplate jdbc;
     @MockitoBean org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired MockMvc mvc;
     @Autowired Validator validator;
