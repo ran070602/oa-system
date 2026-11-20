@@ -14,28 +14,67 @@ import {
 } from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { useImStore } from '../stores/im'
-import { visibleNavigation } from '../router/navigation'
+import { useNotificationsStore } from '../stores/notifications'
+import { visibleNavigation, type NavigationItem } from '../router/navigation'
 import { oaLayout, oaShell, oaSiderMenuTheme } from '../theme'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const im = useImStore()
+const notifications = useNotificationsStore()
 
 /**
  * 即时通讯的 WebSocket 与未读状态**常驻在布局层**（用户已确认）：登录后就连，
  * 切到别的页面也不断，否则侧栏未读角标不会实时更新；离开布局或登出即停止并清空，
  * 避免下一个账号看到上一个账号的数据。
+ *
+ * 通知中心**没有实时推送**（契约明确），所以这里不用 WebSocket：
+ * 进布局、切页面、从别的标签页切回来时各刷一次未读数（都是廉价的一次 GET），
+ * 不做定时轮询。
  */
-onMounted(() => im.startSocket())
-onBeforeUnmount(() => im.stopSocket())
+onMounted(() => {
+  im.startSocket()
+  void notifications.refreshUnread()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+onBeforeUnmount(() => {
+  im.stopSocket()
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
+watch(
+  () => route.path,
+  () => {
+    if (auth.isAuthenticated) void notifications.refreshUnread()
+  },
+)
 watch(
   () => auth.isAuthenticated,
   (authenticated) => {
-    if (authenticated) im.startSocket()
-    else im.reset()
+    if (authenticated) {
+      im.startSocket()
+      void notifications.refreshUnread()
+    } else {
+      im.reset()
+      notifications.reset()
+    }
   },
 )
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && auth.isAuthenticated) void notifications.refreshUnread()
+}
+
+/** 侧栏条目角标：数量由对应 store 提供，导航表只声明「要哪种角标」 */
+function badgeCountOf(item: NavigationItem): number {
+  if (item.badge === 'im-unread') return im.unreadTotal
+  if (item.badge === 'notification-unread') return notifications.unreadCount
+  return 0
+}
+
+function goNotifications() {
+  void router.push('/notifications')
+}
 
 /** 按角色过滤后的分组导航（分组标题 + 条目） */
 const menuGroups = computed(() => visibleNavigation(auth.currentUser?.roles ?? []))
@@ -162,9 +201,9 @@ async function logout() {
                   数量来自 IM store（GET /unread），由常驻 WebSocket 的 CHANGED 提示驱动刷新。
                 -->
                 <a-badge
-                  v-if="item.badge === 'im-unread' && im.unreadTotal > 0 && !collapsed"
+                  v-if="!collapsed && badgeCountOf(item) > 0"
                   class="oa-sider__item-badge"
-                  :count="im.unreadTotal"
+                  :count="badgeCountOf(item)"
                   :overflow-count="99"
                 />
                 <!-- 用 v-if 而不是 v-show：未开发入口只有 3 个，没必要给每个条目都留一个隐藏节点 -->
@@ -206,14 +245,18 @@ async function logout() {
         </div>
 
         <div class="oa-header__right">
-          <a-dropdown placement="bottomRight" :trigger="['click']">
-            <button class="oa-icon-button" type="button" aria-label="消息通知"><BellOutlined /></button>
-            <template #overlay>
-              <div class="oa-notice">
-                <a-empty description="消息中心接口尚未提供" />
-              </div>
-            </template>
-          </a-dropdown>
+          <!--
+            铃铛进通知中心（用户已确认顶栏铃铛留给通知中心）。角标数字来自
+            GET /notifications/unread-count：契约本批没有实时推送，所以由布局层在
+            进布局 / 切页面 / 回到标签页时各刷一次，不做定时轮询。
+          -->
+          <a-tooltip title="通知中心">
+            <a-badge :count="notifications.unreadCount" :overflow-count="99">
+              <button class="oa-icon-button" type="button" aria-label="通知中心" @click="goNotifications">
+                <BellOutlined />
+              </button>
+            </a-badge>
+          </a-tooltip>
 
           <a-tooltip title="帮助中心尚未开发">
             <button class="oa-icon-button" type="button" aria-label="帮助中心"><QuestionCircleOutlined /></button>
@@ -395,15 +438,6 @@ async function logout() {
   cursor: pointer;
 }
 .oa-icon-button:hover { color: var(--oa-primary); background: var(--oa-bg-muted); }
-
-.oa-notice {
-  min-width: 260px;
-  padding: 8px 4px;
-  background: var(--oa-bg-container);
-  border-radius: var(--oa-radius);
-  box-shadow: var(--oa-popup-shadow);
-}
-.oa-notice :deep(.ant-empty) { margin: 16px 0; }
 
 .user-trigger {
   display: flex;

@@ -79,7 +79,12 @@ function unauthenticated() {
  * - 登录成功后 `/auth/refresh` 返回 200，整页刷新也能恢复登录态（真实环境靠 HttpOnly Cookie）；
  * - `/auth/logout` 成功后清掉会话，退出回到登录页后不会被守卫再推回工作台。
  */
-export async function stubAuthBackend(page: Page) {
+/**
+ * @param options.notificationStubs 是否注册通知接口的兜底替身（默认 true）。
+ *   本函数注册的 route 遵循 Playwright「后注册优先」，所以**先**注册了自己通知替身的 spec
+ *   必须传 false，否则自己的替身会被这里的空响应覆盖。
+ */
+export async function stubAuthBackend(page: Page, options: { notificationStubs?: boolean } = {}) {
   let signedIn: CurrentUser | null = null
 
   await page.route(AUTH_URLS.login, (route) => {
@@ -112,6 +117,24 @@ export async function stubAuthBackend(page: Page) {
     signedIn = null
     return route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled(null) })
   })
+
+  /*
+   * 工作台「我的消息」卡片与布局层角标会在进入 /dashboard 时请求通知接口。
+   * 这里统一兜一个空响应：否则每个 spec 都会多出一个打向真实后端的请求
+   * （靠各处的 catch 才不至于触发全局登出，属于隐式耦合）。
+   * 需要真数据的 spec 传 `{ notificationStubs: false }` 并自行注册（且要在本函数之前注册）。
+   */
+  if (options.notificationStubs !== false) {
+    const notificationBody = (data: unknown) => ({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 'OK', message: '成功', data, traceId: 't' }),
+    })
+    await page.route(/\/api\/v1\/notifications(\?|$)/, (route) =>
+      route.fulfill(notificationBody({ page: 1, size: 20, total: 0, records: [] })))
+    await page.route(/\/api\/v1\/notifications\/unread-count$/, (route) =>
+      route.fulfill(notificationBody({ unreadCount: 0 })))
+  }
 }
 
 /** 用普通登录表单登录（不再有快捷账号），并等到进入工作台 */

@@ -29,10 +29,11 @@ export interface NavigationItem {
    */
   soon?: boolean
   /**
-   * 需要显示实时数量的入口。目前只有即时通讯的未读总数（`im-unread`），
-   * 由 `AppLayout` 从 IM store 取值渲染成角标；导航表本身不持有数据。
+   * 需要显示实时数量的入口。目前两种：即时通讯未读总数（`im-unread`）与
+   * 通知中心未读数（`notification-unread`），都由 `AppLayout` 从对应 store 取值渲染成角标；
+   * 导航表本身不持有数据。
    */
-  badge?: 'im-unread'
+  badge?: 'im-unread' | 'notification-unread'
 }
 
 export interface NavigationGroup {
@@ -55,7 +56,7 @@ export interface NavigationGroup {
  *   参考稿里没有这一项，但去掉会让用户无处发起申请；
  * - 「组织架构」是**管理入口**，仅 SYSTEM_ADMIN 可见，单独归入「系统管理」组；
  * - 「任务协同」是含四个子模块的子菜单（工作日报 / 协作任务 / 我的待办 / 我的日程）；
- * - 「通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
+ * - 「通知中心」已上线（`/notifications`），未读数走 `notification-unread` 角标；
  * - 图标统一使用 @ant-design/icons-vue（外壳已迁移到 Ant Design Vue）。
  */
 const navigationGroups: NavigationGroup[] = [
@@ -83,7 +84,7 @@ const navigationGroups: NavigationGroup[] = [
       { label: '发起申请', path: '/apply', icon: FormOutlined },
       { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },
       { label: '即时通讯', path: '/im', icon: CommentOutlined, badge: 'im-unread' },
-      { label: '通知中心', path: '', icon: NotificationOutlined, soon: true },
+      { label: '通知中心', path: '/notifications', icon: NotificationOutlined, badge: 'notification-unread' },
     ],
   },
   {

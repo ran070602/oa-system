@@ -39,6 +39,8 @@ export function createAppRouter(pinia: Pinia) {
           { path: 'collab/tasks', name: 'collab-tasks', component: () => import('../views/collaboration/WorkTasksView.vue'), meta: { title: '协作任务', requiresAuth: true } },
           { path: 'collab/todos', name: 'collab-todos', component: () => import('../views/collaboration/TodosView.vue'), meta: { title: '我的待办', requiresAuth: true } },
           { path: 'collab/schedules', name: 'collab-schedules', component: () => import('../views/collaboration/SchedulesView.vue'), meta: { title: '我的日程', requiresAuth: true } },
+          // 通知中心：站内通知与待办、即时通讯相互独立（契约 notification-center-v1.md）
+          { path: 'notifications', name: 'notifications', component: () => import('../views/notifications/NotificationCenterView.vue'), meta: { title: '通知中心', requiresAuth: true } },
           // 即时通讯：会话 id 可选，深链 /im/<会话id> 与列表页 /im 共用一个组件
           { path: 'im/:conversationId?', name: 'im', component: () => import('../views/im/ImView.vue'), meta: { title: '即时通讯', requiresAuth: true } },
           { path: 'organization/departments', component: () => import('../views/organization/DepartmentView.vue'), meta: { title: '部门管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },
