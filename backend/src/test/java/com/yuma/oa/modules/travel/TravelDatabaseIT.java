@@ -1,7 +1,7 @@
 package com.yuma.oa.modules.travel;
 
 import com.yuma.oa.modules.leave.application.LeaveSubmissionService;
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.modules.travel.application.BusinessTripService;
 import com.yuma.oa.modules.travel.application.BusinessTripActionService;
 import com.yuma.oa.modules.travel.domain.BusinessTripRequest;
@@ -54,7 +54,7 @@ class TravelDatabaseIT {
             process[0] = jdbc.queryForObject("SELECT process_instance_id FROM oa_business_trip WHERE id=?", String.class, Long.parseLong(receipt.applicationId()));
             assertThat(tasks.createTaskQuery().processInstanceId(process[0]).taskAssignee("E002").count()).isEqualTo(1);
             assertThatThrownBy(() -> leaves.submit(3, new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(1), "test", UUID.randomUUID().toString())))
-                    .isInstanceOf(LeaveException.class);
+                    .isInstanceOf(BusinessException.class);
             tasks.complete(tasks.createTaskQuery().processInstanceId(process[0]).singleResult().getId());
             assertThat(tasks.createTaskQuery().processInstanceId(process[0]).taskAssignee("E001").count()).isEqualTo(1);
             status.setRollbackOnly();
@@ -70,7 +70,7 @@ class TravelDatabaseIT {
             var adjacent = new BusinessTripRequest("OTHER", "上海", "北京", start.plusHours(2), start.plusHours(3), null, "test", null, UUID.randomUUID().toString());
             assertThat(trips.submit(3, adjacent).applicationId()).isNotBlank();
             var overlapping = new BusinessTripRequest("OTHER", "上海", "北京", start.plusHours(1), start.plusHours(2), null, "test", null, UUID.randomUUID().toString());
-            assertThatThrownBy(() -> trips.submit(3, overlapping)).isInstanceOf(LeaveException.class);
+            assertThatThrownBy(() -> trips.submit(3, overlapping)).isInstanceOf(BusinessException.class);
             status.setRollbackOnly();
         });
     }
@@ -87,10 +87,10 @@ class TravelDatabaseIT {
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
             String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_business_trip WHERE id=?", String.class, Long.parseLong(trip.applicationId()));
             String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
-            assertThatThrownBy(() -> actions.complete(task, 3, "E003", "员工", "APPROVE", null)).isInstanceOf(LeaveException.class);
+            assertThatThrownBy(() -> actions.complete(task, 3, "E003", "员工", "APPROVE", null)).isInstanceOf(BusinessException.class);
             actions.complete(task, 2, "E002", "负责人", "APPROVE", null);
             String second = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
-            assertThatThrownBy(() -> actions.complete(second, 1, "E001", "负责人", "REJECT", " ")).isInstanceOf(LeaveException.class);
+            assertThatThrownBy(() -> actions.complete(second, 1, "E001", "负责人", "REJECT", " ")).isInstanceOf(BusinessException.class);
             actions.complete(second, 1, "E001", "负责人", "APPROVE", null);
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_business_trip_event WHERE application_id=?", Long.class, Long.parseLong(trip.applicationId()))).isEqualTo(2);
@@ -106,12 +106,12 @@ class TravelDatabaseIT {
             var leave = pool.submit(() -> {
                 gate.await();
                 try { leaves.submit(3, new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(2), "cross-business fixture", UUID.randomUUID().toString())); return "ok"; }
-                catch (LeaveException failure) { return failure.code(); }
+                catch (BusinessException failure) { return failure.code(); }
             });
             var trip = pool.submit(() -> {
                 gate.await();
                 try { trips.submit(3, new BusinessTripRequest("OTHER", "上海", "北京", start, start.plusHours(2), null, "cross-business fixture", null, UUID.randomUUID().toString())); return "ok"; }
-                catch (LeaveException failure) { return failure.code(); }
+                catch (BusinessException failure) { return failure.code(); }
             });
             gate.countDown();
             assertThat(java.util.List.of(leave.get(), trip.get())).containsExactlyInAnyOrder("ok", "LEAVE_TIME_OVERLAP");
@@ -127,8 +127,8 @@ class TravelDatabaseIT {
         var gate = new java.util.concurrent.CountDownLatch(1);
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
-            var approval = pool.submit(() -> { gate.await(); try { actions.complete(task,2,"E002","负责人","APPROVE",null); return "ok"; } catch (LeaveException failure) { return failure.code(); } });
-            var withdrawal = pool.submit(() -> { gate.await(); try { actions.withdraw(id,3,"员工"); return "ok"; } catch (LeaveException failure) { return failure.code(); } });
+            var approval = pool.submit(() -> { gate.await(); try { actions.complete(task,2,"E002","负责人","APPROVE",null); return "ok"; } catch (BusinessException failure) { return failure.code(); } });
+            var withdrawal = pool.submit(() -> { gate.await(); try { actions.withdraw(id,3,"员工"); return "ok"; } catch (BusinessException failure) { return failure.code(); } });
             gate.countDown();
             var results = java.util.List.of(approval.get(),withdrawal.get());
             assertThat(results.stream().filter("ok"::equals)).hasSize(1);

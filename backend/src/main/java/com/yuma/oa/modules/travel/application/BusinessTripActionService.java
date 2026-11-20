@@ -1,6 +1,7 @@
 package com.yuma.oa.modules.travel.application;
 
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -54,11 +55,11 @@ public class BusinessTripActionService {
     @Transactional
     public void withdraw(long applicationId, long actorId, String actorName) {
         var rows = jdbc.query("SELECT applicant_id,process_instance_id FROM oa_business_trip WHERE id=? FOR UPDATE", (rs, n) -> new Object[]{rs.getLong(1), rs.getString(2)}, applicationId);
-        if (rows.isEmpty()) throw new LeaveException(404, "NOT_FOUND", "申请不存在", Map.of());
+        if (rows.isEmpty()) throw new BusinessException(ErrorCode.NOT_FOUND, "申请不存在");
         var row = rows.getFirst();
         if ((long)row[0] != actorId) throw forbidden();
         String processId = (String)row[1];
-        if (processId == null || runtime.createProcessInstanceQuery().processInstanceId(processId).count() == 0) throw new LeaveException(409, "APPLICATION_STATE_CHANGED", "申请状态已变化", Map.of());
+        if (processId == null || runtime.createProcessInstanceQuery().processInstanceId(processId).count() == 0) throw new BusinessException(ErrorCode.APPLICATION_STATE_CHANGED);
         jdbc.update("INSERT INTO oa_business_trip_event(application_id,actor_id,actor_name,action) VALUES(?,?,?,'WITHDRAW')", applicationId, actorId, actorName);
         runtime.setVariable(processId, "leaveOutcome", "WITHDRAWN");
         runtime.deleteProcessInstance(processId, "WITHDRAWN");
@@ -66,11 +67,11 @@ public class BusinessTripActionService {
 
     private void alreadyHandledOrForbidden(String taskId, long actorId) {
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM oa_business_trip_event WHERE task_id=? AND actor_id=?", Long.class, taskId, actorId);
-        if (count != null && count > 0) throw new LeaveException(409, "TASK_ALREADY_PROCESSED", "任务已处理", Map.of());
+        if (count != null && count > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
         Long assigned = jdbc.queryForObject("SELECT COUNT(*) FROM ACT_HI_TASKINST t JOIN oa_business_trip a ON a.process_instance_id=t.PROC_INST_ID_ JOIN org_employee e ON e.employee_no=t.ASSIGNEE_ WHERE t.ID_=? AND e.id=?", Long.class, taskId, actorId);
-        if (assigned != null && assigned > 0) throw new LeaveException(409, "TASK_ALREADY_PROCESSED", "任务已处理", Map.of());
+        if (assigned != null && assigned > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
         throw forbidden();
     }
-    private LeaveException forbidden() { return new LeaveException(403, "FORBIDDEN", "无权操作", Map.of()); }
-    private LeaveException invalid(String field) { return new LeaveException(400, "INVALID_ARGUMENT", "请求参数无效", Map.of(field, "请检查字段")); }
+    private BusinessException forbidden() { return new BusinessException(ErrorCode.FORBIDDEN); }
+    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field, "请检查字段")); }
 }

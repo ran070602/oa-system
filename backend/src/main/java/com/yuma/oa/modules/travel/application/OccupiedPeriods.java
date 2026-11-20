@@ -1,8 +1,8 @@
 package com.yuma.oa.modules.travel.application;
 
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import java.time.LocalDateTime;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.flowable.engine.HistoryService;
 import org.flowable.engine.RuntimeService;
@@ -30,7 +30,7 @@ public class OccupiedPeriods {
                             .variableName("leaveOutcome").singleResult();
                     if (outcome != null && ("REJECTED".equals(outcome.getValue()) || "WITHDRAWN".equals(outcome.getValue()))) continue;
                 }
-                throw new LeaveException(409, "LEAVE_TIME_OVERLAP", "该时段已有请假或出差申请", Map.of());
+                throw new BusinessException(ErrorCode.LEAVE_TIME_OVERLAP);
             }
         }
     }

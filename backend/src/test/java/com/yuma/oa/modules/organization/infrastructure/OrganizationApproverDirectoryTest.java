@@ -1,5 +1,7 @@
 package com.yuma.oa.modules.organization.infrastructure;
 
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -28,13 +30,13 @@ class OrganizationApproverDirectoryTest {
         when(mapper.department(1)).thenReturn(new LeaveApproverMapper.Department(1, null, 1L));
         when(mapper.employee(2)).thenReturn(new LeaveApproverMapper.Employee(2, "E002", "负责人", false));
         var directory = new OrganizationApproverDirectory(mapper);
-        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).hasMessage("APPROVER_UNAVAILABLE");
+        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.errorCode()).isEqualTo(ErrorCode.APPROVER_UNAVAILABLE));
         verify(mapper, never()).employee(1);
         when(mapper.department(2)).thenReturn(new LeaveApproverMapper.Department(2, 1L, null));
-        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).hasMessage("APPROVER_UNAVAILABLE");
+        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.errorCode()).isEqualTo(ErrorCode.APPROVER_UNAVAILABLE));
         verify(mapper, never()).employee(1);
         when(mapper.department(2)).thenReturn(new LeaveApproverMapper.Department(2, 1L, 2L));
         when(mapper.department(1)).thenReturn(new LeaveApproverMapper.Department(1, 2L, 1L));
-        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).hasMessage("APPROVER_UNAVAILABLE");
+        assertThatThrownBy(() -> directory.resolveLeaveApprovers(3, 1)).isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.errorCode()).isEqualTo(ErrorCode.APPROVER_UNAVAILABLE));
     }
 }

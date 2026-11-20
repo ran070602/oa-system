@@ -1,7 +1,8 @@
 package com.yuma.oa.modules.travel.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
 import com.yuma.oa.modules.travel.domain.TravelExpenseRequest;
 import java.math.BigDecimal;
@@ -58,7 +59,7 @@ public class TravelExpenseSubmissionService {
         var rows = jdbc.query("SELECT applicant_id,business_type,start_at,end_at,requested_amount,purpose,process_instance_id,request_id,request_fingerprint,submitted_at FROM oa_travel_expense_draft WHERE id=? FOR UPDATE",
                 (rs,n) -> new DraftRow(rs.getLong(1),rs.getString(2),rs.getObject(3,LocalDateTime.class),rs.getObject(4,LocalDateTime.class),
                         rs.getBigDecimal(5),rs.getString(6),rs.getString(7),rs.getString(8),rs.getBytes(9),rs.getObject(10,LocalDateTime.class)), draftId);
-        if (rows.isEmpty() || rows.getFirst().applicantId() != employeeId) throw new LeaveException(404,"NOT_FOUND","报销单不存在",Map.of());
+        if (rows.isEmpty() || rows.getFirst().applicantId() != employeeId) throw new BusinessException(ErrorCode.NOT_FOUND, "报销单不存在");
         var draft = rows.getFirst();
         var request = new TravelExpenseRequest(draft.businessType(),draft.startAt().atOffset(ZoneOffset.ofHours(8)),
                 draft.endAt().atOffset(ZoneOffset.ofHours(8)),draft.requestedAmount(),draft.purpose(),requestId);
@@ -68,8 +69,8 @@ public class TravelExpenseSubmissionService {
             if (requestId.equals(draft.requestId()) && MessageDigest.isEqual(draft.requestFingerprint(), fingerprint)) {
                 return receipt(draftId, draft.submittedAt());
             }
-            if (requestId.equals(draft.requestId())) throw new LeaveException(409,"IDEMPOTENCY_KEY_REUSED","请求标识已用于其他报销单",Map.of());
-            throw new LeaveException(409,"APPLICATION_STATE_CHANGED","报销单已提交审批",Map.of());
+            if (requestId.equals(draft.requestId())) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED, "请求标识已用于其他报销单");
+            throw new BusinessException(ErrorCode.APPLICATION_STATE_CHANGED, "报销单已提交审批");
         }
         // 幂等键在同一申请人范围内唯一（uk_expense_draft_request）。键落在别的草稿上时只有在「同内容且已提交」时才复用原单
         var previous = jdbc.query("SELECT id,process_instance_id,request_fingerprint,submitted_at FROM oa_travel_expense_draft WHERE applicant_id=? AND request_id=? AND id<>? FOR UPDATE",
@@ -80,13 +81,11 @@ public class TravelExpenseSubmissionService {
             if (row.processInstanceId() != null && MessageDigest.isEqual(row.requestFingerprint(), fingerprint)) {
                 return receipt(row.id(), row.submittedAt());
             }
-            throw new LeaveException(409,"IDEMPOTENCY_KEY_REUSED","请求标识已用于其他报销单",Map.of());
+            throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED, "请求标识已用于其他报销单");
         }
         try { request.validate(Instant.now()); }
         catch (IllegalArgumentException failure) { throw invalid(failure.getMessage()); }
-        ApproverDirectory.Approver approver;
-        try { approver = approvers.resolveImmediateApprover(employeeId); }
-        catch (IllegalStateException failure) { throw new LeaveException(422,failure.getMessage(),"无法确定审批人，请联系管理员",Map.of()); }
+        var approver = approvers.resolveImmediateApprover(employeeId);
         var vars = new HashMap<String,Object>();
         vars.put("firstApprover", approver.employeeNo());
         // 必须显式写入 null 而不是省略该键：BPMN 网关条件 `${secondApprover != null}` 依赖它存在
@@ -112,5 +111,5 @@ public class TravelExpenseSubmissionService {
     private Receipt receipt(long id, LocalDateTime submittedAt) {
         return new Receipt(Long.toString(id),submittedAt.atOffset(ZoneOffset.ofHours(8)).toString());
     }
-    private LeaveException invalid(String field) { return new LeaveException(400,"INVALID_ARGUMENT","请求参数无效",Map.of(field,"请检查字段")); }
+    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }

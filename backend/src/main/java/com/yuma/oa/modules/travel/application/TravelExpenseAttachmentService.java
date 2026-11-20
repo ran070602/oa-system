@@ -1,11 +1,11 @@
 package com.yuma.oa.modules.travel.application;
 
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -86,5 +86,5 @@ public class TravelExpenseAttachmentService {
         if (b.length >= 3 && (b[0]&255)==255 && (b[1]&255)==216 && (b[2]&255)==255) return "image/jpeg";
         throw invalid("仅支持 PDF、PNG、JPG 文件");
     }
-    private static LeaveException invalid(String message) { return new LeaveException(400,"INVALID_ARGUMENT",message,Map.of()); }
+    private static BusinessException invalid(String message) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, message); }
 }

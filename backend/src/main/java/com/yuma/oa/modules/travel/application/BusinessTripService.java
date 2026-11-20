@@ -1,7 +1,8 @@
 package com.yuma.oa.modules.travel.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
 import com.yuma.oa.modules.travel.domain.BusinessTripRequest;
 import java.nio.charset.StandardCharsets;
@@ -41,15 +42,13 @@ public class BusinessTripService {
                 (rs,n) -> new Object[]{rs.getLong(1),rs.getBytes(2),rs.getObject(3,java.time.LocalDateTime.class)}, employeeId, request.requestId());
         if (!existing.isEmpty()) {
             var row = existing.getFirst();
-            if (!MessageDigest.isEqual((byte[]) row[1], fingerprint)) throw new LeaveException(409,"IDEMPOTENCY_KEY_REUSED","请求标识已用于其他申请",Map.of());
+            if (!MessageDigest.isEqual((byte[]) row[1], fingerprint)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
             return receipt((long)row[0], (java.time.LocalDateTime)row[2]);
         }
         long hours;
         try { hours = request.validate(Instant.now()); }
         catch (IllegalArgumentException e) { throw invalid(e.getMessage()); }
-        java.util.List<ApproverDirectory.Approver> people;
-        try { people = approvers.resolveLeaveApprovers(employeeId, hours); }
-        catch (IllegalStateException e) { throw new LeaveException(422,e.getMessage(),"无法确定审批人，请联系管理员",Map.of()); }
+        var people = approvers.resolveLeaveApprovers(employeeId, hours);
         periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
         var keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -83,5 +82,5 @@ public class BusinessTripService {
     private Receipt receipt(long id, java.time.LocalDateTime created) {
         return new Receipt(Long.toString(id),created.atOffset(java.time.ZoneOffset.ofHours(8)).toString());
     }
-    private LeaveException invalid(String field) { return new LeaveException(400,"INVALID_ARGUMENT","请求参数无效",Map.of(field,"请检查字段")); }
+    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }

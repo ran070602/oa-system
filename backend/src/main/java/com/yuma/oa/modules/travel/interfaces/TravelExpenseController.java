@@ -1,7 +1,8 @@
 package com.yuma.oa.modules.travel.interfaces;
 
 import com.yuma.oa.common.api.ApiResponse;
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.system.application.EmployeeLoginService;
 import com.yuma.oa.modules.travel.application.TravelExpenseActionService;
 import com.yuma.oa.modules.travel.application.TravelExpenseSubmissionService;
@@ -77,7 +78,7 @@ public class TravelExpenseController {
 
     private long draftId(String value) {
         try { return Long.parseLong(value); }
-        catch (RuntimeException failure) { throw new LeaveException(400,"INVALID_ARGUMENT","请求参数无效",Map.of("draftId","请检查字段")); }
+        catch (RuntimeException failure) { throw new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of("draftId","请检查字段")); }
     }
     private boolean has(org.springframework.security.core.Authentication authentication, String authority) {
         return authentication.getAuthorities().stream().anyMatch(item -> authority.equals(item.getAuthority()));

@@ -1,5 +1,6 @@
 package com.yuma.oa.infrastructure.web;
 
+import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.common.api.ApiResponse;
 import com.yuma.oa.common.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
@@ -11,9 +12,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
-    @ExceptionHandler(com.yuma.oa.modules.leave.application.LeaveException.class)
-    ResponseEntity<ApiResponse<java.util.Map<String, java.util.Map<String, String>>>> leaveFailure(com.yuma.oa.modules.leave.application.LeaveException failure) {
-        return ResponseEntity.status(failure.status()).body(new ApiResponse<>(failure.code(), failure.getMessage(),
+    @ExceptionHandler(BusinessException.class)
+    ResponseEntity<ApiResponse<java.util.Map<String, java.util.Map<String, String>>>> businessFailure(BusinessException failure) {
+        return ResponseEntity.status(failure.errorCode().status()).body(new ApiResponse<>(failure.code(), failure.getMessage(),
                 java.util.Map.of("fieldErrors", failure.fields()), org.slf4j.MDC.get("traceId")));
     }
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
@@ -29,7 +30,7 @@ public class ApiExceptionHandler {
                 String name = mapping.getPath().getFirst().getFieldName();
                 if (name != null) field = name;
             }
-            return ResponseEntity.badRequest().body(new ApiResponse<>("INVALID_ARGUMENT", "请求参数无效",
+            return ResponseEntity.badRequest().body(new ApiResponse<>(ErrorCode.INVALID_ARGUMENT.name(), ErrorCode.INVALID_ARGUMENT.message(),
                     java.util.Map.of("fieldErrors", java.util.Map.of(field, "请检查字段格式")), org.slf4j.MDC.get("traceId")));
         }
         return ResponseEntity.badRequest().body(ApiResponse.failure(ErrorCode.INVALID_ARGUMENT));

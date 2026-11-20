@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.leave;
 
+import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.modules.leave.application.LeaveSubmissionService;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -111,8 +112,8 @@ class LeaveDatabaseIT {
             runtime.setVariable(secondId, "leaveOutcome", "APPROVED");
             tasks.complete(tasks.createTaskQuery().processInstanceId(secondId).singleResult().getId());
             assertThatThrownBy(() -> service.submit(3, new LeaveSubmissionService.Request("ANNUAL", start, start.plusHours(1), "outcome fixture", UUID.randomUUID().toString())))
-                    .isInstanceOf(com.yuma.oa.modules.leave.application.LeaveException.class)
-                    .extracting(e -> ((com.yuma.oa.modules.leave.application.LeaveException)e).code()).isEqualTo("LEAVE_TIME_OVERLAP");
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException)e).code()).isEqualTo("LEAVE_TIME_OVERLAP");
             status.setRollbackOnly();
         });
     }

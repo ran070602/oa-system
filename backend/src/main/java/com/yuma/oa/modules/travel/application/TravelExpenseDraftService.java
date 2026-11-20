@@ -1,6 +1,7 @@
 package com.yuma.oa.modules.travel.application;
 
-import com.yuma.oa.modules.leave.application.LeaveException;
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.travel.domain.BusinessTripRequest;
 import com.yuma.oa.modules.travel.domain.TravelRules;
 import java.math.BigDecimal;
@@ -40,7 +41,7 @@ public class TravelExpenseDraftService {
         jdbc.queryForObject("SELECT id FROM org_employee WHERE id=? FOR UPDATE",Long.class,employeeId);
         var previous = jdbc.query("SELECT id,request_fingerprint FROM oa_travel_expense_draft WHERE applicant_id=? AND request_id=?",(rs,n)->new Object[]{rs.getLong(1),rs.getBytes(2)},employeeId,request.requestId());
         if (!previous.isEmpty()) {
-            if (!java.security.MessageDigest.isEqual((byte[])previous.getFirst()[1],fingerprint)) throw new LeaveException(409,"IDEMPOTENCY_KEY_REUSED","请求标识已用于其他草稿",Map.of());
+            if (!java.security.MessageDigest.isEqual((byte[])previous.getFirst()[1],fingerprint)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED, "请求标识已用于其他草稿");
             return previous.getFirst()[0].toString();
         }
         if (request.businessType() == null || !BusinessTripRequest.TYPES.contains(request.businessType())) throw invalid("businessType");
@@ -57,5 +58,5 @@ public class TravelExpenseDraftService {
         },keys);
         return java.util.Objects.requireNonNull(keys.getKey()).toString();
     }
-    private LeaveException invalid(String field) { return new LeaveException(400,"INVALID_ARGUMENT","请求参数无效",Map.of(field,"请检查字段")); }
+    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field,"请检查字段")); }
 }

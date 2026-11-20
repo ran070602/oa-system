@@ -1,13 +1,27 @@
 package com.yuma.oa.common.exception;
 
 public enum ErrorCode {
-    INVALID_ARGUMENT("请求参数无效"), UNAUTHENTICATED("需要登录"), FORBIDDEN("无权操作"),
-    NOT_FOUND("资源不存在"), CONFLICT("状态冲突"), REQUEST_ERROR("请求失败"), INTERNAL_ERROR("系统错误");
+    INVALID_ARGUMENT(400, "请求参数无效"), UNAUTHENTICATED(401, "需要登录"), FORBIDDEN(403, "无权操作"),
+    NOT_FOUND(404, "资源不存在"), CONFLICT(409, "状态冲突"), REQUEST_ERROR(400, "请求失败"), INTERNAL_ERROR(500, "系统错误"),
+    START_TIME_IN_PAST(400, "开始时间不能早于当前时间"),
+    IDEMPOTENCY_KEY_REUSED(409, "请求标识已用于其他申请"),
+    APPLICATION_STATE_CHANGED(409, "申请状态已变化"),
+    TASK_ALREADY_PROCESSED(409, "任务已处理"),
+    LEAVE_TIME_OVERLAP(409, "该时段已有请假或出差申请"),
+    APPROVER_UNAVAILABLE(422, "无法确定审批人，请联系管理员"),
+    APPLICANT_APPROVAL_UNSUPPORTED(422, "无法确定审批人，请联系管理员");
 
+    private final int status;
     private final String message;
 
-    ErrorCode(String message) {
+    ErrorCode(int status, String message) {
+        this.status = status;
         this.message = message;
+    }
+
+    /** 返回主动抛出业务异常时使用的 HTTP 状态。 */
+    public int status() {
+        return status;
     }
 
     public String message() {

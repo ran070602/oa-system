@@ -1,5 +1,7 @@
 package com.yuma.oa.modules.leave.application;
 
+import com.yuma.oa.common.exception.BusinessException;
+import com.yuma.oa.common.exception.ErrorCode;
 import com.yuma.oa.modules.leave.domain.LeaveRules;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
 import com.yuma.oa.modules.travel.application.OccupiedPeriods;
@@ -56,15 +58,13 @@ public class LeaveSubmissionService {
                 Map.of("id", rs.getLong(1), "fingerprint", rs.getBytes(2), "created", rs.getObject(3, java.time.LocalDateTime.class)), employeeId, request.requestId());
         if (!previous.isEmpty()) {
             var row = previous.getFirst();
-            if (!MessageDigest.isEqual((byte[]) row.get("fingerprint"), fingerprint)) throw new LeaveException(409, "IDEMPOTENCY_KEY_REUSED", "请求标识已用于其他申请", Map.of());
+            if (!MessageDigest.isEqual((byte[]) row.get("fingerprint"), fingerprint)) throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_REUSED);
             return receipt((long) row.get("id"), (java.time.LocalDateTime) row.get("created"));
         }
         long hours;
         try { hours = LeaveRules.durationHours(request.leaveType(), request.startTime(), request.endTime(), Instant.now()); LeaveRules.checkReason(request.reason()); }
-        catch (IllegalArgumentException e) { if ("startTimeInPast".equals(e.getMessage())) throw new LeaveException(400, "START_TIME_IN_PAST", "开始时间不能早于当前时间", Map.of("startTime", "请选择未来时间")); throw invalid(e.getMessage()); }
-        List<ApproverDirectory.Approver> people;
-        try { people = approvers.resolveLeaveApprovers(employeeId, hours); }
-        catch (IllegalStateException e) { throw new LeaveException(422, e.getMessage(), "无法确定审批人，请联系管理员", Map.of()); }
+        catch (IllegalArgumentException e) { if ("startTimeInPast".equals(e.getMessage())) throw new BusinessException(ErrorCode.START_TIME_IN_PAST, Map.of("startTime", "请选择未来时间")); throw invalid(e.getMessage()); }
+        var people = approvers.resolveLeaveApprovers(employeeId, hours);
         periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
         var keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -84,5 +84,5 @@ public class LeaveSubmissionService {
     }
 
     private Receipt receipt(long id, java.time.LocalDateTime created) { return new Receipt(Long.toString(id), created.atOffset(java.time.ZoneOffset.ofHours(8)).toString()); }
-    private LeaveException invalid(String field) { return new LeaveException(400, "INVALID_ARGUMENT", "请求参数无效", Map.of(field == null ? "request" : field, "请检查字段")); }
+    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field == null ? "request" : field, "请检查字段")); }
 }
