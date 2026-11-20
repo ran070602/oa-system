@@ -44,11 +44,13 @@ export interface NavigationGroup {
  * 排版参考设计稿：**分组标题 + 条目**的结构，比原来的一条平铺列表更好扫读。
  *
  * - 「审批中心」不做二级菜单：三个工作台在页面内用页签切换，但**仍然是真实路由**
- *   （/approvals/todo、/approvals/mine、/approvals/done），导航只指向上面的默认页；
+ *   （/approvals/todo、/approvals/mine、/approvals/done）。导航条目指向**组的根路径**
+ *   `/approvals`（路由里重定向到默认页）：这样切到「我的申请 / 我已审批」时，
+ *   条目仍然命中选中态 —— 以前写死 `/approvals/todo`，切页签后侧栏高亮会整个消失；
  * - 「发起申请」保留在「协同办公」组 —— 它是请假/出差/报销的唯一创建入口，
  *   参考稿里没有这一项，但去掉会让用户无处发起申请；
  * - 「组织架构」是**管理入口**，仅 SYSTEM_ADMIN 可见，单独归入「系统管理」组；
- * - 「任务协同 / 即时通讯 / 通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
+ * - 「任务协同 / 通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
  * - 图标统一使用 @ant-design/icons-vue（外壳已迁移到 Ant Design Vue）。
  */
 const navigationGroups: NavigationGroup[] = [
@@ -62,7 +64,7 @@ const navigationGroups: NavigationGroup[] = [
     title: '协同办公',
     items: [
       { label: '任务协同', path: '', icon: ProjectOutlined, soon: true },
-      { label: '审批中心', path: '/approvals/todo', icon: AuditOutlined },
+      { label: '审批中心', path: '/approvals', icon: AuditOutlined },
       { label: '发起申请', path: '/apply', icon: FormOutlined },
       { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },
       { label: '即时通讯', path: '/im', icon: CommentOutlined, badge: 'im-unread' },

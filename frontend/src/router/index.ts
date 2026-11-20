@@ -16,6 +16,9 @@ export function createAppRouter(pinia: Pinia) {
         path: '/', component: AppLayout, meta: { requiresAuth: true }, children: [
           { path: 'dashboard', name: 'dashboard', component: () => import('../views/dashboard/DashboardView.vue'), meta: { title: '我的工作台', requiresAuth: true } },
           // 审批中心三个工作台是**真实路由**，页面内用页签切换，共用同一个列表/详情组件
+          // 审批中心的组根路径：侧栏条目指向 /approvals，由这里重定向到默认工作台。
+          // 这样 /approvals/mine、/approvals/done 也能命中侧栏选中态（导航高亮不再消失）。
+          { path: 'approvals', redirect: '/approvals/todo' },
           { path: 'approvals/todo', name: 'approval-todo', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '待我审批', requiresAuth: true } },
           { path: 'approvals/mine', name: 'approval-mine', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '我的申请', requiresAuth: true } },
           { path: 'approvals/done', name: 'approval-done', component: () => import('../views/approval/ApprovalCenterView.vue'), meta: { title: '我已审批', requiresAuth: true } },

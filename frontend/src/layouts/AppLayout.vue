@@ -245,7 +245,15 @@ async function logout() {
 </template>
 
 <style scoped>
-.oa-shell { min-height: 100vh; }
+/* 外壳固定视口高度、由内容区自己滚：
+   以前是 `min-height: 100vh`，内容一长整个外壳就被撑高 —— 页面出现滚动条，
+   审批中心那种「左列表 + 右详情」的两栏会跟着整页一起滚（用户反馈的手感问题），
+   而且两栏各自的滚动条永远不生效。改成定高后，面板类页面铺满视口、两栏各自滚；
+   文档型页面（申请表单、个人中心等）则在 .oa-content 内部滚动，行为不变。 */
+.oa-shell {
+  height: 100vh;
+  overflow: hidden;
+}
 
 .oa-sider__brand {
   display: flex;
@@ -415,10 +423,13 @@ async function logout() {
 .oa-content {
   /* 内容区是 flex 列：页面根节点用 `flex: 1; min-height: 0` 就能撑满视口高度
      （即时通讯、组织通讯录、审批中心这类「面板/多栏」页面需要整个屏幕的高度，
-     内部各自滚动），普通文档型页面不写 flex 就保持内容高度不变。 */
+     内部各自滚动）；`overflow-y: auto` 让文档型页面（申请表单、个人中心等）
+     在本区域内滚动，而不是把整个外壳撑高。 */
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
   padding: 20px 24px 28px;
   background: var(--oa-bg-layout);
 }
