@@ -2,7 +2,7 @@
 /**
  * 出差申请（`/apply/business-trip`）。
  *
- * 排版与「请假申请」(`LeaveApplyView.vue`) 对齐：页头 → 提示条 → 单卡片表单 →
+ * 排版与「请假申请」(`LeaveApplyView.vue`) 对齐：单卡片表单 →
  * 两列起止时间 → 只读回显 → 事由 + 字数计数 → 底部主/次按钮。
  * **本文件不修改请假页面，也不复用请假的接口。**
  *
@@ -305,14 +305,6 @@ function resetForAnother() {
 <template>
   <section class="oa-trip">
 
-    <a-alert
-      class="oa-trip__notice"
-      type="info"
-      show-icon
-      message="出差时间与请假共用同一套时段占用规则"
-      description="同一时段若已有请假或出差申请，本次提交会被拒绝；结束时间需晚于开始时间，且开始时间不能是过去的时间。"
-    />
-
     <!-- 提交成功 -->
     <a-card v-if="receipt" class="oa-trip__card" :bordered="false">
       <a-result
@@ -525,7 +517,7 @@ function resetForAnother() {
   flex-direction: column;
   gap: var(--oa-space);
 }
-.oa-trip__notice,
+/* 表单错误/冲突提示条（顶部那条「时段规则」说明已按用户要求移除） */
 .oa-trip__alert {
   margin-bottom: var(--oa-space-sm);
 }

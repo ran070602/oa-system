@@ -2,7 +2,7 @@
 /**
  * 差旅报销（`/apply/travel-expense`）。
  *
- * 排版与「请假申请」(`LeaveApplyView.vue`) 对齐：页头 → 提示条 → 单卡片表单 →
+ * 排版与「请假申请」(`LeaveApplyView.vue`) 对齐：单卡片表单 →
  * 两列起止时间 → 只读回显 → 说明 + 字节计数 → 底部主/次按钮。**不修改请假页面。**
  *
  * 校验展示口径与请假页一致：**红字只在字段被交互过、或点过提交之后出现**，
@@ -323,14 +323,6 @@ async function onDownload(item: ExpenseAttachment) {
 <template>
   <section class="oa-expense">
 
-    <a-alert
-      class="oa-expense__notice"
-      type="info"
-      show-icon
-      message="先保存报销单，再上传凭证，最后提交审批"
-      description="凭证附件需要挂在已保存的报销单上，所以附件字段在保存之后才可上传；保存后表单内容锁定，如需修改请重新填写。报销由部门负责人单级审批；请假与出差会按时长追加二级审批。"
-    />
-
     <!-- 提交成功 -->
     <a-card v-if="receipt" class="oa-expense__card" :bordered="false">
       <a-result
@@ -537,7 +529,7 @@ async function onDownload(item: ExpenseAttachment) {
   flex-direction: column;
   gap: var(--oa-space);
 }
-.oa-expense__notice,
+/* 表单错误/冲突提示条（顶部那条「先保存再上传」说明已按用户要求移除） */
 .oa-expense__alert {
   margin-bottom: var(--oa-space-sm);
 }
