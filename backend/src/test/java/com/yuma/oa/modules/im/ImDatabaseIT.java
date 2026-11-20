@@ -43,7 +43,7 @@ class ImDatabaseIT {
 
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:3306/oa_auth_test");
+        properties.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
         properties.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
         properties.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
         properties.add("AUTH_JWT_SECRET", () -> Base64.getEncoder().encodeToString(new byte[32]));
@@ -62,6 +62,15 @@ class ImDatabaseIT {
         assertThatThrownBy(() -> im.send(3, id, key, "不同内容")).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("409");
         assertThat(im.unread(2)).isEqualTo(unread + 1);
+        var conversations = im.conversations(2, 1, 100);
+        assertThat(conversations.total()).isPositive();
+        assertThat(conversations.records()).anySatisfy(conversation -> {
+            assertThat(conversation.id()).isEqualTo(Long.toString(id));
+            assertThat(conversation.peerId()).isEqualTo("3");
+            assertThat(conversation.lastSequence()).isEqualTo(first.sequence());
+            assertThat(conversation.lastContent()).isEqualTo("测试消息");
+        });
+        assertThat(im.messages(2, id, null, null, 1)).extracting(ImService.Message::id).containsExactly(first.id());
         assertThatThrownBy(() -> im.messages(1, id, null, null, 5)).hasMessageContaining("404");
         assertThatThrownBy(() -> im.recall(2, Long.parseLong(first.id()))).hasMessageContaining("404");
 
