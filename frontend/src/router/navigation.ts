@@ -1,12 +1,16 @@
 import {
   ApartmentOutlined,
   AuditOutlined,
+  CalendarOutlined,
+  CarryOutOutlined,
   CommentOutlined,
+  FileTextOutlined,
   FormOutlined,
   HomeOutlined,
   NotificationOutlined,
   ProjectOutlined,
   TeamOutlined,
+  UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
 import type { Component } from 'vue'
@@ -50,7 +54,8 @@ export interface NavigationGroup {
  * - 「发起申请」保留在「协同办公」组 —— 它是请假/出差/报销的唯一创建入口，
  *   参考稿里没有这一项，但去掉会让用户无处发起申请；
  * - 「组织架构」是**管理入口**，仅 SYSTEM_ADMIN 可见，单独归入「系统管理」组；
- * - 「任务协同 / 通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
+ * - 「任务协同」是含四个子模块的子菜单（工作日报 / 协作任务 / 我的待办 / 我的日程）；
+ * - 「通知中心」后端与页面都还没有，标记 `soon`，点击不跳转；
  * - 图标统一使用 @ant-design/icons-vue（外壳已迁移到 Ant Design Vue）。
  */
 const navigationGroups: NavigationGroup[] = [
@@ -63,7 +68,17 @@ const navigationGroups: NavigationGroup[] = [
     key: 'collaboration',
     title: '协同办公',
     items: [
-      { label: '任务协同', path: '', icon: ProjectOutlined, soon: true },
+      {
+        label: '任务协同',
+        path: '/collab',
+        icon: ProjectOutlined,
+        children: [
+          { label: '工作日报', path: '/collab/reports', icon: FileTextOutlined },
+          { label: '协作任务', path: '/collab/tasks', icon: CarryOutOutlined },
+          { label: '我的待办', path: '/collab/todos', icon: UnorderedListOutlined },
+          { label: '我的日程', path: '/collab/schedules', icon: CalendarOutlined },
+        ],
+      },
       { label: '审批中心', path: '/approvals', icon: AuditOutlined },
       { label: '发起申请', path: '/apply', icon: FormOutlined },
       { label: '组织通讯录', path: '/contacts', icon: TeamOutlined },

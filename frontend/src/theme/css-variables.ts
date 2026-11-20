@@ -60,6 +60,7 @@ export const themeCssVariables: Record<string, string> = {
   '--oa-font-body': `${oaFont.size}px`,
   '--oa-font-small': `${oaFont.sizeSmall}px`,
   '--oa-font-caption': `${oaFont.sizeCaption}px`,
+  '--oa-font-line-height': "${oaFont.lineHeight}",
   '--oa-font-micro': `${oaFont.sizeMicro}px`,
   // 应用外壳
   // 注意：这里直接用比例式字符串（clamp），不再拼 px —— 侧栏宽度按页面比例走

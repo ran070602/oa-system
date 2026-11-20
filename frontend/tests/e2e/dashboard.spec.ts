@@ -57,38 +57,36 @@ test('工作台：页面标题只在顶栏出现一次（去掉顶部卡片后�
   await expect(page.getByText('技术部员工，欢迎回来。', { exact: true })).toHaveCount(0)
 })
 
-test('工作台：不再有「我的日程」，也没有顶部统计卡', async ({ page }) => {
+test('工作台：内容区不再有「我的日程」面板，也没有顶部统计卡', async ({ page }) => {
   await login(page)
   await page.waitForTimeout(400)
 
-  await expect(page.getByText('我的日程')).toHaveCount(0)
+  // 侧栏现在有「我的日程」入口，这里只断言工作台内容区不再有旧面板
+  await expect(page.locator('.oa-content').getByText('我的日程')).toHaveCount(0)
   await expect(page.locator('.oa-stat')).toHaveCount(0)
 })
 
-test('工作台：四个快捷入口齐全，未接通的两个带「待开放」', async ({ page }) => {
+test('工作台：四个快捷入口齐全，且都已接通（没有「待开放」小标）', async ({ page }) => {
   await login(page)
   await page.waitForTimeout(400)
 
   const names = await shortcuts(page).locator('.oa-shortcut__name').allTextContents()
   expect(names).toEqual(['我的任务', '审批中心', '写日报', '个人中心'])
 
-  // 「待开放」小标只出现在未接通的两个入口上
-  const soon = await shortcuts(page).locator('.oa-shortcut__soon').allTextContents()
-  expect(soon).toEqual(['待开放', '待开放'])
+  // 「我的任务」「写日报」已随任务协同接通，四个入口都不该再有「待开放」小标
+  await expect(shortcuts(page).locator('.oa-shortcut__soon')).toHaveCount(0)
 })
 
-test('工作台：点「我的任务」「写日报」不发生路由跳转', async ({ page }) => {
+test('工作台：点「我的任务」「写日报」进入任务协同对应子模块', async ({ page }) => {
   await login(page)
   await page.waitForTimeout(400)
 
-  // 这两个入口是普通容器（不是 disabled 按钮），点击后应留在原地
-  const notWired = shortcuts(page).locator('.oa-shortcut').filter({ has: page.locator('.oa-shortcut__soon') })
-  await expect(notWired).toHaveCount(2)
+  await shortcuts(page).getByText('我的任务', { exact: true }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/collab/tasks')
 
-  await notWired.nth(0).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
-  await notWired.nth(1).click()
-  await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
+  await goBySidebar(page, '工作台')
+  await shortcuts(page).getByText('写日报', { exact: true }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/collab/reports')
 })
 
 test('工作台：审批中心快捷入口跳到待我审批', async ({ page }) => {
@@ -148,6 +146,6 @@ test('工作台：从侧栏离开再回来仍是新排版（不残留旧面板�
 
   await goBySidebar(page, '工作台')
   await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
-  await expect(page.getByText('我的日程')).toHaveCount(0)
+  await expect(page.locator('.oa-content').getByText('我的日程')).toHaveCount(0)
   await expect(blockTitle(page, '待办事项')).toBeVisible()
 })

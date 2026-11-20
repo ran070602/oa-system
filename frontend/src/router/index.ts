@@ -33,6 +33,12 @@ export function createAppRouter(pinia: Pinia) {
           { path: 'apply/travel-expense', name: 'apply-travel-expense', component: () => import('../views/apply/TravelExpenseApplyView.vue'), meta: { title: '差旅报销', requiresAuth: true } },
           { path: 'apply/:type', name: 'apply-type', component: () => import('../views/apply/ApplyStubView.vue'), meta: { title: '发起申请', requiresAuth: true } },
           { path: 'contacts', name: 'contacts', component: () => import('../views/contacts/ContactsView.vue'), meta: { title: '组织通讯录', requiresAuth: true } },
+          // 任务协同：组根路径重定向到默认子模块，这样四个子路由都能命中侧栏选中态
+          { path: 'collab', redirect: '/collab/reports' },
+          { path: 'collab/reports', name: 'collab-reports', component: () => import('../views/collaboration/DailyReportsView.vue'), meta: { title: '工作日报', requiresAuth: true } },
+          { path: 'collab/tasks', name: 'collab-tasks', component: () => import('../views/collaboration/WorkTasksView.vue'), meta: { title: '协作任务', requiresAuth: true } },
+          { path: 'collab/todos', name: 'collab-todos', component: () => import('../views/collaboration/TodosView.vue'), meta: { title: '我的待办', requiresAuth: true } },
+          { path: 'collab/schedules', name: 'collab-schedules', component: () => import('../views/collaboration/SchedulesView.vue'), meta: { title: '我的日程', requiresAuth: true } },
           // 即时通讯：会话 id 可选，深链 /im/<会话id> 与列表页 /im 共用一个组件
           { path: 'im/:conversationId?', name: 'im', component: () => import('../views/im/ImView.vue'), meta: { title: '即时通讯', requiresAuth: true } },
           { path: 'organization/departments', component: () => import('../views/organization/DepartmentView.vue'), meta: { title: '部门管理', requiresAuth: true, roles: ['SYSTEM_ADMIN'] } },

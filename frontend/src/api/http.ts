@@ -109,6 +109,16 @@ export async function postData<T>(url: string, body: unknown, config?: AxiosRequ
 }
 
 /**
+ * 整体更新（PUT）。
+ * 任务协同的日报保存与日程修改是 PUT 语义（传最新 `revision`，旧版本由服务端判 409），
+ * 因此与 `getData` / `postData` 一样走同一个 http 实例与拆包逻辑，不再单独造一套。
+ */
+export async function putData<T>(url: string, body: unknown, config?: AxiosRequestConfig): Promise<T> {
+  const response = await http.put<ApiResponse<T>>(url, body, config)
+  return unwrap(response.data)
+}
+
+/**
  * multipart/form-data 提交（差旅报销附件上传用）。
  * 不手动设置 Content-Type：交给浏览器/axios 生成带 boundary 的头，
  * 手写反而会让后端解析不到 `file` 部分。

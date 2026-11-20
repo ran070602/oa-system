@@ -169,7 +169,7 @@ interface ShortcutItem {
   tone: 'brand' | 'violet' | 'success' | 'warning'
   /**
    * 跳转目标。**没有目标 = 功能未开放**：卡片显示「待开放」小标、点击不跳转。
-   * 「我的任务」「写日报」属于这一类：后端接口与页面都还没有。
+   * 「我的任务」与「写日报」已随任务协同上线（分别指向协作任务与工作日报）。
    */
   target?: string
   /** 待办角标数字；0 表示没有待办，角标不渲染 */
@@ -187,6 +187,7 @@ const shortcutItems: ShortcutItem[] = [
     meta: '查看分配给我的事项',
     icon: CarryOutOutlined,
     tone: 'violet',
+    target: '/collab/tasks',
   },
   {
     key: 'approvals',
@@ -203,6 +204,7 @@ const shortcutItems: ShortcutItem[] = [
     meta: '记录今日进展与明日计划',
     icon: FileTextOutlined,
     tone: 'success',
+    target: '/collab/reports',
   },
   {
     key: 'profile',

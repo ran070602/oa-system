@@ -305,6 +305,17 @@ async function logout() {
   line-height: 22px;
 }
 
+/* 子菜单（任务协同 / 组织架构）的标题配色：
+   antd 只要子项被选中，就会给父级子菜单加 `.ant-menu-submenu-selected`，
+   并对标题套用「选中」文字色 —— 那是给**白底**选中条目准备的深色（#172033）。
+   深色侧栏上标题底色是透明，于是变成深底深字，看起来像「任务协同」字样消失了。
+   这里把选中态的标题改回侧栏正常的浅色文字（hover 档，保留一点强调），
+   真正的选中高亮仍然落在子项与白色底条上。 */
+.oa-sider__menu :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title),
+.oa-sider__menu :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title:hover) {
+  color: var(--oa-sider-item-text-hover);
+}
+
 /* 条目：标题占满可用宽度，右侧留给「待开放」小标 */
 .oa-sider__item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 

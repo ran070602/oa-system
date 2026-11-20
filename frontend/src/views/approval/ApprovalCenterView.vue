@@ -333,8 +333,15 @@ const detailNotice = ref('')
 let detailSeq = 0
 
 /**
+ * 「我的待办」深链过来的 Flowable 任务 ID（`?task=`）。
+ * 只在用户还没手动选过之前生效，命中一次后即清空，避免翻页时反复覆盖用户的选择。
+ */
+const pendingTaskId = ref(typeof route.query.task === 'string' ? route.query.task : '')
+
+/**
  * 列表刷新后同步选中项：
- * 选中项仍在当前页就保留（并替换成最新的一行数据），否则自动选中第一行。
+ * 选中项仍在当前页就保留（并替换成最新的一行数据）；
+ * 其次是深链指定的任务；都没有才自动选中第一行。
  * 详情数据不本地改写，始终以 `loadDetail` 的返回值呈现。
  */
 function syncSelection() {
@@ -351,7 +358,21 @@ function syncSelection() {
     detailRow.value = match
     return
   }
+  if (pendingTaskId.value) {
+    const wanted = list.find((row) => row.taskId === pendingTaskId.value)
+    if (wanted) {
+      pendingTaskId.value = ''
+      selectRow(wanted)
+      return
+    }
+  }
   selectRow(list[0])
+}
+
+/** 用户手动选择某行：清掉深链标记，之后不再自动跳到那条任务 */
+function onRowSelect(row: Row) {
+  pendingTaskId.value = ''
+  selectRow(row)
 }
 
 async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
@@ -560,7 +581,7 @@ function onWithdraw() {
                 :key="rowKeyOf(row)"
                 :row="row"
                 :active="rowKeyOf(row) === selectedKey"
-                @select="selectRow(row)"
+                @select="onRowSelect(row)"
               />
             </div>
           </a-spin>
