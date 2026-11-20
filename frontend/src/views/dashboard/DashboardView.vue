@@ -8,24 +8,29 @@
  * 用户已确认**不保留**顶部统计卡与「我的日程」面板，所以本页没有 `.oa-stat` 节点。
  *
  * ## 数据来源与页面四态（本页特殊之处，改动前请先读）
- * 本页**没有任何后端接口**：全部内容取自下方「演示数据」常量，并在页面显著位置
- * 挂了 `<OaDemoNotice />` 标注 —— 产品要求演示数据不得冒充真实业务数据。
- * 这里不接真实接口还有一个具体原因：Mock 模式下未被拦截的请求会打到真实后端并返回
- * 401，触发全局登出、破坏其它 e2e 用例。
+ * **本页仍有演示数据**：快捷入口的描述文案、待办事项、考勤信息都取自下方
+ * 「演示数据」常量，所以页面顶部保留 `<OaDemoNotice />` 整体提示 ——
+ * 产品要求演示数据不得冒充真实业务数据。
+ * **唯一的例外是「我的消息」卡片**：通知中心（`/notifications`）上线后，它改为
+ * 调用 `GET /v1/notifications`（`getNotifications({ page: 1, size: 3 })`）取真实通知，
+ * 因此这张卡是真实数据、不适用那层演示提示。真实接口带来一个约束：e2e 里必须替身
+ * 通知接口，否则未被拦截的请求会打到真实后端并返回 401，触发全局登出、破坏其它用例
+ * （见 `tests/e2e/dashboard.spec.ts` 的 `test.beforeEach`）。
  * 由此决定 `frontend/AGENTS.md` 第 6 节四态在本页的落地方式：
- * - **加载中**：没有请求，所以 `loading` 恒为 false。仍然保留 `<a-spin>` 包裹 +
- *   局部 `loading` ref，是为了将来接入接口时只改这一处，不必重排模板结构。
- * - **异常**：没有请求，因而**不存在**失败 / 重试分支（接入接口时必须补上
- *   `a-result status="error"` + 重试入口，不要只弹一句「请求失败」）。
- * - **空数据**：待办 / 消息列表为空（把对应常量改成 `[]`）时渲染 `<a-empty>`，
- *   考勤记录为 `null` 时同样渲染空态；演示数据非空，所以默认看到的是内容而非空态。
- * - **权限不足**：路由 `meta.requiresAuth` 由守卫保证登录可见；页面内没有
- *   需要按角色隐藏的危险操作，因此不额外渲染权限提示。
+ * - **加载中**：`loading` 恒为 false（其余区块没有请求）—— 那个 `<a-spin>` 包裹是给
+ *   将来其它区块接入接口预留的；「我的消息」卡片自己用 `messagesLoading` 渲染骨架屏，
+ *   与页级 spin 无关。
+ * - **异常**：只有「我的消息」卡片会失败：卡内提示原因 + `#action` 里的「重试」按钮，
+ *   不吞错、不用 `console.log`；其余区块没有请求，因而没有失败分支。
+ * - **空数据**：待办 / 考勤为空（把对应常量改成 `[]` / `null`）时渲染 `<a-empty>`；
+ *   「我的消息」按接口返回渲染 `<a-empty>`；演示数据非空，所以默认看到的是内容而非空态。
+ *   加载中与空态互斥（先判 loading，再判空）。
+ * - **权限不足**：路由 `meta.requiresAuth` 由守卫保证登录可见；通知列表只返回当前
+ *   登录账号的数据（接收人取自会话），页面内没有需要按角色隐藏的危险操作，因此不额外渲染权限提示。
  */
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Component } from 'vue'
 import { useRouter } from 'vue-router'
-import { message } from 'ant-design-vue'
 import {
   AuditOutlined,
   BellOutlined,
@@ -37,16 +42,18 @@ import {
 } from '@ant-design/icons-vue'
 import OaDemoNotice from '../../components/OaDemoNotice.vue'
 import OaShortcutCard from '../../components/OaShortcutCard.vue'
+import { getNotifications } from '../../api/notifications'
+import { ApiError } from '../../api/http'
+import type { NotificationItem } from '../../types/notification'
+import { formatNotificationTime } from '../../utils/notification'
 
 const router = useRouter()
 
-const [messageApi, contextHolder] = message.useMessage()
-
-/** 没有后端接口 → 恒为 false；保留此处是为了接口接入后无需调整模板 */
+/** 其余区块没有请求 → 恒为 false；保留此处是为了它们接入接口后无需调整模板 */
 const loading = ref(false)
 
 /* ---------------------------------------------------------------------------
- * 演示数据（全部写死在页面内，后端接口未提供前不接任何真实请求）
+ * 演示数据（写死在页面内；只有待办事项与考勤信息还用它，「我的消息」已改真实接口）
  * ------------------------------------------------------------------------- */
 
 /** 待办业务类型的色档：取 Ant Design Vue 的预设状态色，其色值即主题语义色 */
@@ -67,7 +74,7 @@ interface TodoApproval {
   node: string
 }
 
-/** 演示数据：待我审批的待办（3 条，与「审批中心」入口角标共用同一份数据） */
+/** 演示数据：待我审批的待办（3 条） */
 const demoTodos: TodoApproval[] = [
   {
     id: 1,
@@ -123,39 +130,48 @@ const demoAttendance: AttendanceRecord | null = {
   summary: '本月迟到 0 次、请假 1 天、加班 6 小时。',
 }
 
-interface MessageItem {
-  id: number
-  title: string
-  summary: string
-  time: string
-  /** 已读 / 未读：设计稿用蓝点表示未读、灰点表示已读 */
-  read: boolean
+/* ---------------------------------------------------------------------------
+ * 我的消息（真实接口，不是演示数据）
+ * ------------------------------------------------------------------------- */
+
+/**
+ * 卡片只显示最新 3 条，且**不接用 `useNotificationsStore`**：
+ * store 里的 page / size / unreadOnly 属于通知中心页面的分页与筛选状态，
+ * 卡片跟着它走会互相串（在卡片上翻页会把通知中心的筛选也改掉）。
+ * 契约本批不提供业务详情跳转，所以通知行不可点击，唯一入口是卡片右上角「全部消息 →」。
+ */
+const MESSAGE_PAGE_SIZE = 3
+
+const messages = ref<NotificationItem[]>([])
+const messagesLoading = ref(false)
+const messagesError = ref('')
+
+/** 卡片内的失败提示：说清哪一步失败 + 用户能做什么 */
+const messagesErrorText = computed(() =>
+  messagesError.value ? `消息加载失败：${messagesError.value}。请检查网络后点击「重试」。` : '',
+)
+
+/**
+ * 取最新 3 条通知。失败不吞错：把原因留在卡片里，由用户点「重试」重跑本函数。
+ * 重新加载时先清空错误与旧内容，避免失败后还留着上一次的列表冒充新数据。
+ */
+async function loadMessages() {
+  messagesLoading.value = true
+  messagesError.value = ''
+  try {
+    const result = await getNotifications({ page: 1, size: MESSAGE_PAGE_SIZE })
+    messages.value = result.records
+  } catch (error) {
+    messages.value = []
+    messagesError.value = error instanceof ApiError ? error.message : '请求失败，请稍后重试'
+  } finally {
+    messagesLoading.value = false
+  }
 }
 
-/** 演示数据：最近消息 */
-const demoMessages: MessageItem[] = [
-  {
-    id: 1,
-    title: '你有一条新的待审批',
-    summary: '陈明提交的年假申请等待你的一级审批。',
-    time: '10 分钟前',
-    read: false,
-  },
-  {
-    id: 2,
-    title: '出差申请已通过',
-    summary: '你 11-20 的客户拜访申请已完成二级审批。',
-    time: '2 小时前',
-    read: false,
-  },
-  {
-    id: 3,
-    title: '报销单需要补充凭证',
-    summary: '财务提示：住宿发票缺少行程单，请在 3 个工作日内补齐。',
-    time: '昨天',
-    read: true,
-  },
-]
+onMounted(() => {
+  void loadMessages()
+})
 
 /* ---------------------------------------------------------------------------
  * 快捷入口
@@ -216,8 +232,9 @@ const shortcutItems: ShortcutItem[] = [
 ]
 
 /**
- * 快捷入口点击：没有跳转目标的入口（「待开放」）保持原地不动，
- * 也不弹「尚未开发」的提示 —— 卡片上已经有「待开放」小标说明了。
+ * 快捷入口点击：本项目四个入口都已接通（都有 `target`），
+ * 守卫保留是为了将来新增「待开放」入口时点击不跳转、也不弹提示
+ * —— 卡片上本来就有「待开放」小标说明。
  */
 function onShortcutSelect(item: ShortcutItem) {
   if (!item.target) return
@@ -243,20 +260,19 @@ function goApprovalsTodo() {
 }
 
 /**
- * 「全部消息 →」：消息中心的后端接口与页面都还没开发，
- * 这里只给诚实的提示，不做假跳转、不假装加载成功。
+ * 「全部消息 →」进通知中心（`/notifications`）。
+ * 通知中心上线后这里不再弹「消息中心尚未开发」，改成真跳转；
+ * 也是「我的消息」卡片唯一的入口 —— 卡片里的通知行按契约不可跳转。
  */
-function onMessagesUnavailable() {
-  messageApi.info('消息中心尚未开发：对应的后端接口未提供')
+function goNotifications() {
+  void router.push('/notifications')
 }
 </script>
 
 <template>
-  <contextHolder />
-
   <div class="dashboard">
 
-    <OaDemoNotice />
+    <OaDemoNotice text="除「我的消息」外，本页其余区块为演示数据，对应的后端接口尚未提供，不代表真实业务数据。" />
 
     <a-spin :spinning="loading">
       <div class="dashboard__body">
@@ -354,21 +370,33 @@ function onMessagesUnavailable() {
               </span>
             </template>
             <template #extra>
-              <a-button type="link" size="small" @click="onMessagesUnavailable">全部消息 →</a-button>
+              <a-button type="link" size="small" @click="goNotifications">全部消息 →</a-button>
             </template>
 
-            <div v-if="demoMessages.length" class="dash-msg">
-              <div v-for="item in demoMessages" :key="item.id" class="dash-msg__row">
+            <!-- 四态互斥：加载中（骨架）→ 失败（卡内提示 + 重试）→ 空（a-empty）→ 列表 -->
+            <a-skeleton v-if="messagesLoading" active :paragraph="{ rows: 3 }" />
+            <a-alert
+              v-else-if="messagesError"
+              type="error"
+              show-icon
+              :message="messagesErrorText"
+            >
+              <template #action>
+                <a-button size="small" :loading="messagesLoading" @click="loadMessages">重试</a-button>
+              </template>
+            </a-alert>
+            <div v-else-if="messages.length" class="dash-msg">
+              <div v-for="item in messages" :key="item.id" class="dash-msg__row">
                 <span
                   class="dash-msg__dot"
-                  :class="{ 'dash-msg__dot--read': item.read }"
+                  :class="{ 'dash-msg__dot--read': item.readAt !== null }"
                   aria-hidden="true"
                 />
                 <div class="dash-msg__main">
                   <p class="dash-msg__title">{{ item.title }}</p>
-                  <p class="dash-msg__summary">{{ item.summary }}</p>
+                  <p class="dash-msg__summary">{{ item.body }}</p>
                 </div>
-                <span class="dash-msg__time">{{ item.time }}</span>
+                <span class="dash-msg__time">{{ formatNotificationTime(item.createdAt) }}</span>
               </div>
             </div>
             <a-empty v-else description="暂无消息" />
@@ -583,7 +611,7 @@ function onMessagesUnavailable() {
 
 .dash-msg__row + .dash-msg__row { border-top: 1px solid var(--oa-border-light); }
 
-/* 未读 / 已读只用圆点颜色区分（设计稿没有给已读标题降级） */
+/* 未读 / 已读只用圆点颜色区分（设计稿没有给已读标题降级）；readAt 非空即已读 */
 .dash-msg__dot {
   flex: none;
   width: 7px;

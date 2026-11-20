@@ -14,6 +14,14 @@ import { loginAs, stubAuthBackend } from './support/auth'
  * 5. 「待办事项」的「全部待办 →」进任务协同的「我的待办」（/collab/todos），
  *    行内「去审批」才进审批中心 —— 审批只是待办的一个来源。
  *
+ * 数据来源现状（与用例对应，改断言前先读）：
+ * - 「待办事项」「考勤信息」仍是**页面内演示数据**，所以页面顶部保留 `<OaDemoNotice />`；
+ * - 「我的消息」已改为真实通知接口（`getNotifications({ page: 1, size: 3 })`）：
+ *   `test.beforeEach` **必须**替身 `/api/v1/notifications`，否则未替身的请求会打到真实
+ *   后端返回 401，触发全局登出，把这个文件里其它用例一起弄坏（加载失败 → 重试的用例
+ *   再单独覆盖该 route）；
+ * - 通知行按契约**不可跳转**，唯一入口是卡片右上角「全部消息 →」→ `/notifications`。
+ *
  * 定位注意：侧栏菜单与顶栏用户下拉里也有「审批中心 / 个人中心」同名文本，
  * 所以快捷入口的断言一律**限定在 `.dashboard__shortcuts` 容器内**，
  * 否则会撞 Playwright 的 strict 模式。
@@ -24,6 +32,14 @@ import { loginAs, stubAuthBackend } from './support/auth'
 /** 「我的待办」接口：点「全部待办」会真的请求它，不替身的话 401 会触发全局登出 */
 const TODOS = /\/api\/v1\/my-todos(\?|$)/
 
+/**
+ * 通知接口：工作台「我的消息」卡片进页面就会请求最新 3 条。
+ * 正则与 `notifications.spec.ts` 的 LIST 同口径，能匹配 `?page=1&size=3` 也匹配无查询串。
+ */
+const NOTIFICATIONS = /\/api\/v1\/notifications(\?|$)/
+/** 顶栏铃铛的未读总数由布局层请求；这里一并替身，避免同源请求漏到真实后端 */
+const NOTIFICATION_UNREAD = /\/api\/v1\/notifications\/unread-count$/
+
 function ok(data: unknown) {
   return {
     status: 200,
@@ -32,7 +48,33 @@ function ok(data: unknown) {
   }
 }
 
+function fail(status: number, code: string, message: string) {
+  return { status, contentType: 'application/json', body: JSON.stringify({ code, message, data: null }) }
+}
+
 const pageResult = (records: unknown[] = [], total = records.length) => ({ page: 1, size: 20, total, records })
+
+/** 通知列表响应：卡片按 `page: 1, size: 3` 请求，所以这里回 3 条的契约形状 */
+const notificationPage = (records: unknown[]) => ({ page: 1, size: 3, total: records.length, records })
+
+/**
+ * 通知替身数据。正文刻意与标题不重叠（标题里出现过的词不在正文重复），
+ * 否则 `getByText(标题)` 会同时命中标题与正文，撞 strict 模式。
+ * 时间用「刚刚」档：格式化成相对时间后卡片上能看到可断言的时间文案。
+ */
+const notification = (id: string, title: string, body: string, read: boolean) => ({
+  id,
+  title,
+  body,
+  createdAt: new Date().toISOString(),
+  readAt: read ? '2026-11-20T10:00:00+08:00' : null,
+})
+
+const NOTIFICATION_ROWS = [
+  notification('31', '陈明给你指派了任务', '任务已指派给你，请及时处理。', false),
+  notification('30', '林工完成了你指派的任务', '对方已在协作任务里提交了结果。', false),
+  notification('29', '月度考勤汇总已生成', '可在考勤模块查看明细。', true),
+]
 
 /** 登录：认证后端由 `support/auth.ts` 在网络层扮演（前端已无运行时 Mock 模式） */
 async function login(page: Page) {
@@ -41,6 +83,13 @@ async function login(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await stubAuthBackend(page)
+  // 「我的消息」卡片一进工作台就请求通知列表，顶栏铃铛会请求未读数：
+  // 两者都必须在每个用例前替身，否则请求打到真实后端返回 401 → 全局登出，
+  // 会连带弄坏本文件里所有其它用例（顺序上先注册未读数这条更精确的 route）。
+  await page.route(NOTIFICATION_UNREAD, (r) => r.fulfill(ok({ unreadCount: 2 })))
+  await page.route(NOTIFICATIONS, (r) =>
+    r.fulfill(ok(notificationPage(NOTIFICATION_ROWS))),
+  )
 })
 
 /** 快捷入口区域（4 张卡片） */
@@ -55,6 +104,11 @@ function shortcuts(page: Page) {
  */
 function blockTitle(page: Page, name: string) {
   return page.locator('.dash-block__title').filter({ hasText: name }).first()
+}
+
+/** 「我的消息」卡片：按标题过滤卡片，行 / 圆点 / 时间都限定在卡内，避免撞到其它区块 */
+function messagesCard(page: Page) {
+  return page.locator('.ant-card.dash-block').filter({ hasText: '我的消息' }).first()
 }
 
 async function goBySidebar(page: Page, name: string) {
@@ -163,6 +217,69 @@ test('工作台：待办事项、考勤信息、我的消息三块都在，且�
   expect(a, '考勤信息卡片应可见').not.toBeNull()
   expect(b, '我的消息卡片应可见').not.toBeNull()
   expect(Math.abs((a?.height ?? 0) - (b?.height ?? 0))).toBeLessThanOrEqual(1)
+})
+
+test('工作台：「我的消息」卡片按接口渲染真实通知（标题 / 未读标记 / 相对时间）', async ({ page }) => {
+  const queries: string[] = []
+  await page.route(NOTIFICATIONS, (r) => {
+    queries.push(new URL(r.request().url()).search)
+    return r.fulfill(ok(notificationPage(NOTIFICATION_ROWS)))
+  })
+
+  await login(page)
+  await expect(messagesCard(page).getByText('陈明给你指派了任务')).toBeVisible()
+
+  // 契约分页参数：卡片只要最新 3 条
+  expect(queries).toHaveLength(1)
+  expect(queries[0]).toContain('page=1')
+  expect(queries[0]).toContain('size=3')
+
+  // 三条通知都在卡内；正文来自接口而不是演示文案
+  const rows = messagesCard(page).locator('.dash-msg__row')
+  await expect(rows).toHaveCount(3)
+  await expect(messagesCard(page).getByText('任务已指派给你，请及时处理。')).toBeVisible()
+
+  // readAt === null 即未读：只有第 3 条是已读（灰点）
+  await expect(messagesCard(page).locator('.dash-msg__dot--read')).toHaveCount(1)
+
+  // 相对时间由 formatNotificationTime 渲染（刚刚创建 → 刚刚）
+  await expect(rows.first().locator('.dash-msg__time')).toHaveText('刚刚')
+
+  // 契约本批不做业务详情跳转：通知行不可跳转，也不该有可点的行内按钮
+  await expect(messagesCard(page).getByRole('button')).toHaveCount(1) // 只剩右上角「全部消息 →」
+  await expect(rows.first()).not.toHaveAttribute('href', /.+/)
+})
+
+test('工作台：「全部消息 →」跳通知中心（卡片里没有第二个入口）', async ({ page }) => {
+  await login(page)
+  await expect(messagesCard(page).getByText('陈明给你指派了任务')).toBeVisible()
+
+  await expect(page).toHaveURL((url) => url.pathname === '/dashboard')
+  await messagesCard(page).getByRole('button', { name: /全部消息/ }).click()
+
+  await expect(page).toHaveURL((url) => url.pathname === '/notifications')
+  await expect(blockTitle(page, '我的消息')).toHaveCount(0)
+})
+
+test('工作台：「我的消息」加载失败给卡内提示与重试，重试成功后显示内容', async ({ page }) => {
+  let attempt = 0
+  await page.route(NOTIFICATIONS, (r) => {
+    attempt += 1
+    if (attempt === 1) return r.fulfill(fail(500, 'INTERNAL_ERROR', '服务暂时不可用'))
+    return r.fulfill(ok(notificationPage(NOTIFICATION_ROWS)))
+  })
+
+  await login(page)
+
+  // 失败不吞错：卡片内给出原因 + 重试入口，且不渲染「暂无消息」冒充空数据
+  await expect(messagesCard(page).getByText('消息加载失败：服务暂时不可用。请检查网络后点击「重试」。')).toBeVisible()
+  await expect(messagesCard(page).getByText('暂无消息')).toHaveCount(0)
+
+  await messagesCard(page).getByRole('button', { name: /重\s*试/ }).click()
+
+  await expect(messagesCard(page).getByText('陈明给你指派了任务')).toBeVisible()
+  await expect(messagesCard(page).getByText(/消息加载失败/)).toHaveCount(0)
+  expect(attempt).toBeGreaterThanOrEqual(2)
 })
 
 test('工作台：竖向顺序与设计稿一致（快捷入口 → 待办事项 → 考勤/消息）', async ({ page }) => {
