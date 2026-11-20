@@ -172,13 +172,13 @@ interface ShortcutItem {
    * 「我的任务」与「写日报」已随任务协同上线（分别指向协作任务与工作日报）。
    */
   target?: string
-  /** 待办角标数字；0 表示没有待办，角标不渲染 */
-  badgeCount?: number
 }
 
 /**
- * 待办条数同时用于「审批中心」角标和「待办事项」标题里的合计，
- * 两者必须一致，所以从同一份演示数据推导，不写死两个数字。
+ * 快捷入口。待办条数只用于「待办事项」标题里的合计（取自下方演示数据）。
+ * **不给「审批中心」卡片加角标**：那个数字来自演示数据，不是真实的待我审批数，
+ * 显示成角标等于报了一个假数字。真实角标等本页接入后端接口后再加，
+ * `OaShortcutCard` 的角标能力保留着。
  */
 const shortcutItems: ShortcutItem[] = [
   {
@@ -196,7 +196,6 @@ const shortcutItems: ShortcutItem[] = [
     icon: AuditOutlined,
     tone: 'brand',
     target: '/approvals/todo',
-    badgeCount: demoTodos.length,
   },
   {
     key: 'daily',
@@ -229,6 +228,16 @@ function onShortcutSelect(item: ShortcutItem) {
  * 跳转与提示
  * ------------------------------------------------------------------------- */
 
+/**
+ * 「全部待办 →」进**任务协同的「我的待办」**（`/collab/todos`）：
+ * 那里是按来源聚合的完整待办列表，审批只是其中一个来源，
+ * 所以「全部」不应该只跳到审批中心（用户已确认）。
+ */
+function goMyTodos() {
+  void router.push('/collab/todos')
+}
+
+/** 行内「去审批」：这一行本身就是一条审批任务，仍然进审批中心的待我审批 */
 function goApprovalsTodo() {
   void router.push('/approvals/todo')
 }
@@ -260,7 +269,6 @@ function onMessagesUnavailable() {
             :icon="item.icon"
             :tone="item.tone"
             :soon="!item.target"
-            :badge-count="item.badgeCount"
             @select="onShortcutSelect(item)"
           />
         </section>
@@ -275,7 +283,7 @@ function onMessagesUnavailable() {
             </span>
           </template>
           <template #extra>
-            <a-button type="link" size="small" @click="goApprovalsTodo">全部待办 →</a-button>
+            <a-button type="link" size="small" @click="goMyTodos">全部待办 →</a-button>
           </template>
 
           <div v-if="demoTodos.length" class="dash-todo">

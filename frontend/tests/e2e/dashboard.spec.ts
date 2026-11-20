@@ -5,11 +5,14 @@ import { loginAs, stubAuthBackend } from './support/auth'
  * 工作台排版改版的验收用例（设计稿：`design-mockups/dashboard-v2.html`）。
  *
  * 本批排版约定（用户已确认）：
- * 1. 顺序：我的工作台 hero → 快捷入口（4 个）→ 待办事项 → 考勤信息 + 我的消息；
+ * 1. 顺序：快捷入口（4 个）→ 待办事项 → 考勤信息 + 我的消息（顶部 hero 卡片已整站删除）；
  * 2. **删除**顶部统计卡与「我的日程」面板（用户明确「不保留」）；
- * 3. 快捷入口里「我的任务」「写日报」**暂无跳转目标**，带淡色「待开放」标记且点击不跳转；
- *    「审批中心」「个人中心」可正常跳转；
- * 4. 底部「考勤信息」与「我的消息」两张卡片**等高**。
+ * 3. 四个快捷入口都已接通：我的任务 → /collab/tasks、审批中心 → /approvals/todo、
+ *    写日报 → /collab/reports、个人中心 → /profile；快捷入口**不带角标** ——
+ *    早前那个红点数字来自本页演示数据，属于假数字，已去掉；
+ * 4. 底部「考勤信息」与「我的消息」两张卡片**等高**；
+ * 5. 「待办事项」的「全部待办 →」进任务协同的「我的待办」（/collab/todos），
+ *    行内「去审批」才进审批中心 —— 审批只是待办的一个来源。
  *
  * 定位注意：侧栏菜单与顶栏用户下拉里也有「审批中心 / 个人中心」同名文本，
  * 所以快捷入口的断言一律**限定在 `.dashboard__shortcuts` 容器内**，
@@ -17,6 +20,19 @@ import { loginAs, stubAuthBackend } from './support/auth'
  *
  * 访问令牌只在内存里，整页刷新会掉登录态，因此全程 SPA 导航（只在登录页用 `page.goto`）。
  */
+
+/** 「我的待办」接口：点「全部待办」会真的请求它，不替身的话 401 会触发全局登出 */
+const TODOS = /\/api\/v1\/my-todos(\?|$)/
+
+function ok(data: unknown) {
+  return {
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ code: 'OK', message: '成功', data, traceId: 't' }),
+  }
+}
+
+const pageResult = (records: unknown[] = [], total = records.length) => ({ page: 1, size: 20, total, records })
 
 /** 登录：认证后端由 `support/auth.ts` 在网络层扮演（前端已无运行时 Mock 模式） */
 async function login(page: Page) {
@@ -103,6 +119,32 @@ test('工作台：个人中心快捷入口跳到 /profile', async ({ page }) => 
 
   await shortcuts(page).getByText('个人中心', { exact: true }).click()
   await expect(page).toHaveURL((url) => url.pathname === '/profile')
+})
+
+test('工作台：快捷入口不带演示数据角标（没有假红点）', async ({ page }) => {
+  await login(page)
+  await page.waitForTimeout(400)
+
+  // 早前「审批中心」卡片上的红点数字取自本页演示数据，不是真实待我审批数，已去掉
+  await expect(shortcuts(page).locator('.ant-badge')).toHaveCount(0)
+  await expect(shortcuts(page).locator('.oa-shortcut__badge')).toHaveCount(0)
+})
+
+test('工作台：「全部待办 →」进任务协同的「我的待办」，行内「去审批」仍进审批中心', async ({ page }) => {
+  await page.route(TODOS, (r) => r.fulfill(ok(pageResult())))
+
+  await login(page)
+  await page.waitForTimeout(400)
+
+  // 「全部待办」是跨来源的完整列表 → 任务协同的「我的待办」（审批只是其中一个来源）
+  await page.getByRole('button', { name: /全部待办/ }).click()
+  await expect(page).toHaveURL((url) => url.pathname === '/collab/todos')
+
+  // 行内「去审批」的语义是办理这一条审批任务 → 仍进审批中心
+  await goBySidebar(page, '工作台')
+  await page.waitForTimeout(400)
+  await page.getByRole('button', { name: /去审批/ }).first().click()
+  await expect(page).toHaveURL((url) => url.pathname === '/approvals/todo')
 })
 
 test('工作台：待办事项、考勤信息、我的消息三块都在，且底部两卡等高', async ({ page }) => {
