@@ -34,7 +34,11 @@
 
 待办记录返回 `source,id,taskId,title,applicantName,status,dueDate`；来源为 `WORK_TASK`、`LEAVE`、`BUSINESS_TRIP`、`TRAVEL_EXPENSE`。审批条目的 `id` 是业务申请 ID，`taskId` 是 Flowable 任务 ID；协作任务两者相同。待办只读，处理操作仍调用各来源的原接口。
 
+接入约定：工作台可按 `WORK` 和 `APPROVAL` 分开读取；页面刷新或原业务办理成功后，重新请求对应范围。前端使用 `source + taskId` 作为列表标识，按 `source` 选择业务详情，不能把审批的 `taskId` 当成申请 ID。测试用的 `auth-only` 配置没有审批引擎，仅返回协作待办。
+
 日程返回 `id,title,description,startAt,endAt,cancelledAt,revision`，时间输出统一为 `+08:00`。标题最多 160 字符，描述最多 4000 字符。结束时间须晚于开始时间，允许个人日程重叠。非法日期或时间返回 400，其他员工的日程返回 404；版本过期或已取消返回 409。列表沿用前述分页。共享、邀请、重复及提醒暂不提供。
+
+日历应对同一个日期窗口分别请求日程和任务截止日，两者各自分页。查询 11 月时，传 `from=2026-11-01&to=2026-12-01`，跨月日程只要与窗口相交就会返回。编辑或取消请使用该条记录最新的 `revision`；收到 409 时重新查询，不自动覆盖。取消后详情仍可读，但日历列表不再出现。
 
 ## 数据库设计
 

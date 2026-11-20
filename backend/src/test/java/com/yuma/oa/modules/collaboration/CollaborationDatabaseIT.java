@@ -2,19 +2,26 @@ package com.yuma.oa.modules.collaboration;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.test.web.servlet.MockMvc;
 import static org.assertj.core.api.Assertions.*;
 import static com.yuma.oa.modules.collaboration.CollaborationService.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("auth-only")
 @EnabledIfEnvironmentVariable(named = "OA_COLLAB_IT", matches = "1")
 class CollaborationDatabaseIT {
@@ -23,6 +30,8 @@ class CollaborationDatabaseIT {
     @Autowired TodoService todos;
     @Autowired JdbcTemplate jdbc;
     @Autowired javax.sql.DataSource dataSource;
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -104,6 +113,65 @@ class CollaborationDatabaseIT {
         service.changeTask(owner, Long.parseLong(task.id()), TaskStatus.COMPLETED);
         assertThat(todos.list(owner, "unused", false, TodoService.Scope.ALL, 1, 20).total()).isZero();
         assertThat(schedules.deadlines(owner, dueDate, dueDate.plusDays(1), 1, 20).total()).isZero();
+    }
+
+    @Test void signedInEmployeesUseOnlyTheirOwnCalendarAndTodoOverHttp() throws Exception {
+        long owner = employee(null);
+        long outsider = employee(null);
+        var ownerToken = bearer(owner);
+        var outsiderToken = bearer(outsider);
+        mvc.perform(get("/api/v1/my-todos")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/schedules").param("from", "2026-11-20").param("to", "2026-11-21"))
+                .andExpect(status().isUnauthorized());
+        var created = mvc.perform(post("/api/v1/schedules").header("Authorization", ownerToken)
+                .contentType("application/json").content("""
+                        {"title":"Calendar test","startAt":"2026-11-19T16:30:00Z","endAt":"2026-11-19T17:30:00Z"}
+                        """)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.startAt").value("2026-11-20T00:30:00+08:00"))
+                .andExpect(jsonPath("$.data.revision").value(0)).andReturn();
+        String id = json.readTree(created.getResponse().getContentAsByteArray()).path("data").path("id").asText();
+        mvc.perform(get("/api/v1/schedules/{id}", id).header("Authorization", outsiderToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/schedules/{id}/cancel", id).header("Authorization", outsiderToken)
+                .contentType("application/json").content("{\"revision\":0}")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/schedules").header("Authorization", ownerToken)
+                .param("from", "2026-11-20").param("to", "2026-11-21"))
+                .andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(post("/api/v1/schedules/{id}/cancel", id).header("Authorization", ownerToken)
+                .contentType("application/json").content("{\"revision\":0}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.revision").value(1));
+        mvc.perform(post("/api/v1/schedules/{id}/cancel", id).header("Authorization", ownerToken)
+                .contentType("application/json").content("{\"revision\":0}")).andExpect(status().isConflict());
+
+        var task = service.createTask(owner, owner, "HTTP test task", null, LocalDate.of(2026, 11, 20));
+        mvc.perform(get("/api/v1/my-todos").header("Authorization", outsiderToken).param("employeeId", Long.toString(owner)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        mvc.perform(get("/api/v1/my-todos").header("Authorization", ownerToken).param("scope", "WORK"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records[0].taskId").value(task.id()));
+        mvc.perform(get("/api/v1/schedules/task-deadlines").header("Authorization", ownerToken)
+                .param("from", "2026-11-20").param("to", "2026-11-21"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records[0].taskId").value(task.id()));
+        mvc.perform(post("/api/v1/work-tasks/{id}/status", task.id()).header("Authorization", ownerToken)
+                .contentType("application/json").content("{\"status\":\"COMPLETED\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/my-todos").header("Authorization", ownerToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+    }
+
+    private String bearer(long employeeId) throws Exception {
+        String loginName = jdbc.queryForObject("""
+                SELECT u.login_name FROM sys_user u JOIN org_employee e ON e.user_id=u.id WHERE e.id=?
+                """, String.class, employeeId);
+        String password = UUID.randomUUID().toString();
+        jdbc.update("""
+                UPDATE sys_user SET password_hash=? WHERE login_name=?
+                """, new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(password), loginName);
+        var result = mvc.perform(post("/api/v1/auth/login").header("Origin", "http://localhost:5173")
+                .header("X-OA-CSRF", "1").contentType("application/json").content(json.writeValueAsBytes(
+                        java.util.Map.of("loginName", loginName, "password", password))))
+                .andExpect(status().isOk()).andReturn();
+        String token = json.readTree(result.getResponse().getContentAsByteArray()).path("data").path("accessToken").asText();
+        assertThat(token).isNotBlank();
+        return "Bearer " + token;
     }
 
     @Test void approvalIsVisibleOnlyToCurrentAssigneeAndDisappearsAfterCompletion() {
