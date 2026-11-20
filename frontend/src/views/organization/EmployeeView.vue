@@ -49,7 +49,6 @@ onMounted(async () => {
 
 <template>
   <section>
-    <div class="page-heading"><div><h1>员工管理</h1><p>按员工姓名和所属部门查询在职员工</p></div></div>
     <el-card shadow="never">
       <el-form :inline="true" :model="query" @submit.prevent="search">
         <el-form-item label="员工姓名"><el-input v-model="query.name" clearable placeholder="请输入姓名" /></el-form-item>

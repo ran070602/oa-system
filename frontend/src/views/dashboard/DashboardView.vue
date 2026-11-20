@@ -36,11 +36,8 @@ import {
   UserOutlined,
 } from '@ant-design/icons-vue'
 import OaDemoNotice from '../../components/OaDemoNotice.vue'
-import OaPageHero from '../../components/OaPageHero.vue'
 import OaShortcutCard from '../../components/OaShortcutCard.vue'
-import { useAuthStore } from '../../stores/auth'
 
-const auth = useAuthStore()
 const router = useRouter()
 
 const [messageApi, contextHolder] = message.useMessage()
@@ -247,8 +244,6 @@ function onMessagesUnavailable() {
   <contextHolder />
 
   <div class="dashboard">
-    <!-- 副标题文案被 e2e 精确断言（"技术部员工，欢迎回来。"），文字与节点结构不可改 -->
-    <OaPageHero title="我的工作台" :subtitle="`${auth.currentUser?.name ?? ''}，欢迎回来。`" />
 
     <OaDemoNotice />
 

@@ -1,6 +1,5 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { useRouter } from 'vue-router'
-import OaPageHero from '../../components/OaPageHero.vue'
 import { applyGroups } from './apply-catalog'
 import type { ApplyType } from './apply-catalog'
 
@@ -18,7 +17,6 @@ function openApply(type: ApplyType) {
 
 <template>
   <section class="apply-center">
-    <OaPageHero title="发起申请" subtitle="选择申请类型，发起各类行政与业务流程" />
 
     <section v-for="group in applyGroups" :key="group.key" class="apply-group">
       <h2 class="apply-group__title">{{ group.title }}</h2>

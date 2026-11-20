@@ -26,7 +26,6 @@ onMounted(load)
 
 <template>
   <section>
-    <div class="page-heading"><div><h1>部门管理</h1><p>查看企业部门层级和负责人信息</p></div></div>
     <el-alert v-if="errorMessage" :title="errorMessage" type="error" :closable="false"><el-button link @click="load">重新加载</el-button></el-alert>
     <el-card v-loading="loading" shadow="never">
       <el-empty v-if="!loading && !tree.length" description="暂无部门" />

@@ -19,7 +19,6 @@ import { LockOutlined, MailOutlined, PhoneOutlined, ReloadOutlined } from '@ant-
 import { useAuthStore } from '../../stores/auth'
 import * as authApi from '../../api/auth'
 import { broadcastLogout } from '../../utils/auth-sync'
-import OaPageHero from '../../components/OaPageHero.vue'
 import {
   MISSING_LABEL,
   classifyPasswordError,
@@ -178,7 +177,6 @@ async function submitPassword() {
 
 <template>
   <div class="oa-profile">
-    <OaPageHero title="个人中心" subtitle="查看你的账号资料与安全设置" />
 
     <a-empty
       v-if="!auth.isAuthenticated"

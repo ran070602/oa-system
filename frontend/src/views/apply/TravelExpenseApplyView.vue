@@ -24,7 +24,6 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FormInstance } from 'ant-design-vue'
 import { message } from 'ant-design-vue'
-import OaPageHero from '../../components/OaPageHero.vue'
 import {
   createExpenseDraft,
   downloadExpenseAttachment,
@@ -323,7 +322,6 @@ async function onDownload(item: ExpenseAttachment) {
 
 <template>
   <section class="oa-expense">
-    <OaPageHero title="差旅报销" subtitle="填写报销信息、上传凭证并提交审批，由部门负责人审批" />
 
     <a-alert
       class="oa-expense__notice"

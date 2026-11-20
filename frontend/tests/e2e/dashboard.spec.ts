@@ -45,9 +45,16 @@ async function goBySidebar(page: Page, name: string) {
   await page.locator(`.oa-sider__menu li.ant-menu-item:has-text("${name}")`).first().click()
 }
 
-test('工作台：hero 副标题保持原文案（既有 e2e 精确断言）', async ({ page }) => {
+test('工作台：页面标题只在顶栏出现一次（去掉顶部卡片后的新口径）', async ({ page }) => {
   await login(page)
-  await expect(page.getByText('技术部员工，欢迎回来。', { exact: true })).toBeVisible()
+
+  const pageTitle = page.locator('h1.oa-header__title')
+  await expect(pageTitle).toHaveCount(1)
+  await expect(pageTitle).toHaveText('我的工作台')
+
+  // 旧的顶部卡片已整站删除：页面里不应再出现 hero 标题（原断言的是它的副标题文案）
+  await expect(page.locator('.oa-hero__title')).toHaveCount(0)
+  await expect(page.getByText('技术部员工，欢迎回来。', { exact: true })).toHaveCount(0)
 })
 
 test('工作台：不再有「我的日程」，也没有顶部统计卡', async ({ page }) => {

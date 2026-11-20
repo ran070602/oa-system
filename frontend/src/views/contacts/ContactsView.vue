@@ -24,7 +24,6 @@
 import { computed, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
 import { ApiError } from '../../api/http'
 import { getContact, getContacts, getDepartmentTree } from '../../api/organization'
-import OaPageHero from '../../components/OaPageHero.vue'
 import OaPanelCard from '../../components/OaPanelCard.vue'
 import { oaFont, oaPaginationDefaults } from '../../theme'
 import type { ContactEmployee, DepartmentNode } from '../../types/organization'
@@ -385,7 +384,6 @@ function avatarText(name: string): string {
 
 <template>
   <div class="contacts-page" :style="pageStyle">
-    <OaPageHero title="组织通讯录" subtitle="按部门查看组织成员与联系方式" />
 
     <!-- 权限不足：接口返回 403（所有登录用户默认可访问本页，此分支对应后端将来按部门收紧可见范围） -->
     <a-result

@@ -161,7 +161,7 @@ async function logout() {
             <MenuUnfoldOutlined v-if="collapsed" />
             <MenuFoldOutlined v-else />
           </button>
-          <span class="oa-header__title">{{ pageTitle }}</span>
+          <h1 class="oa-header__title">{{ pageTitle }}</h1>
         </div>
 
         <div class="oa-header__search" role="search">
@@ -297,7 +297,7 @@ async function logout() {
 }
 
 .oa-header__left { display: flex; flex: none; align-items: center; gap: 10px; }
-.oa-header__title { font-size: 15px; font-weight: 600; color: var(--oa-text-strong); }
+.oa-header__title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--oa-text-strong); }
 
 .oa-header__search {
   display: flex;

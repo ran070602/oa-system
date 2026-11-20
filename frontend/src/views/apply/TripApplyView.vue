@@ -22,7 +22,6 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FormInstance } from 'ant-design-vue'
 import { message } from 'ant-design-vue'
-import OaPageHero from '../../components/OaPageHero.vue'
 import { submitBusinessTrip } from '../../api/travel'
 import type { TripReceipt, TripSubmitRequest } from '../../types/travel'
 import {
@@ -305,7 +304,6 @@ function resetForAnother() {
 
 <template>
   <section class="oa-trip">
-    <OaPageHero title="出差申请" subtitle="填写出差信息并提交审批，最终以服务端校验与流程分配为准" />
 
     <a-alert
       class="oa-trip__notice"

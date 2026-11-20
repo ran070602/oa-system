@@ -88,7 +88,6 @@ declare module 'vue' {
     MinusCircleOutlined: typeof import('@ant-design/icons-vue')['MinusCircleOutlined']
     MinusOutlined: typeof import('@ant-design/icons-vue')['MinusOutlined']
     OaDemoNotice: typeof import('./src/components/OaDemoNotice.vue')['default']
-    OaPageHero: typeof import('./src/components/OaPageHero.vue')['default']
     OaPanelCard: typeof import('./src/components/OaPanelCard.vue')['default']
     OaShortcutCard: typeof import('./src/components/OaShortcutCard.vue')['default']
     OaStatCard: typeof import('./src/components/OaStatCard.vue')['default']

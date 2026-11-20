@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import OaPageHero from '../../components/OaPageHero.vue'
 import { oaSpacing } from '../../theme'
 import { APPLY_UNKNOWN_NAME, findApplyType } from './apply-catalog'
 
@@ -16,11 +15,6 @@ const entry = computed(() => findApplyType(route.params.type))
 
 const pageTitle = computed(() => entry.value?.name ?? APPLY_UNKNOWN_NAME)
 
-const pageSubtitle = computed(() =>
-  entry.value
-    ? `${entry.value.description}；该业务尚未开发，当前仅提供入口占位`
-    : '未在申请类型白名单中找到该类型，请从「发起申请」重新选择',
-)
 
 function backToApply() {
   void router.push('/apply')
@@ -33,7 +27,6 @@ function backToDashboard() {
 
 <template>
   <section class="apply-stub">
-    <OaPageHero :title="pageTitle" :subtitle="pageSubtitle" />
 
     <a-card class="apply-stub__result">
       <!--
@@ -42,7 +35,7 @@ function backToDashboard() {
       -->
       <a-result
         status="info"
-        title="该申请功能开发中"
+        :title="`${pageTitle} · 该申请功能开发中`"
         sub-title="后端接口尚未提供，当前仅提供入口占位；本页不会提交或保存任何数据。"
       >
         <template #extra>

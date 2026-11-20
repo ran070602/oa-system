@@ -92,7 +92,8 @@ test('后端不可用时登录页明确提示无法连接服务器', async ({ pa
 
 test('普通员工登录后没有管理员菜单，认证信息只在内存', async ({ page }) => {
   await loginAs(page, 'E003')
-  await expect(page.getByText('技术部员工，欢迎回来。', { exact: true })).toBeVisible()
+  // 登录成功的锚点：顶栏的页面标题（原来断言的是工作台 hero 的副标题，顶部卡片已删除）
+  await expect(page.locator('h1.oa-header__title')).toHaveText('我的工作台')
   await expect(page.getByText('组织架构')).toHaveCount(0)
   await expectNoStoredCredentials(page)
 

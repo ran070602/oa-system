@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * 请假申请表单（`/apply/leave`）。
  *
@@ -17,7 +17,6 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import type { FormInstance } from 'ant-design-vue'
-import OaPageHero from '../../components/OaPageHero.vue'
 import { previewLeave, submitLeave } from '../../api/leave'
 import type { LeavePreviewResult, LeaveSubmitReceipt, LeaveType } from '../../types/leave'
 import {
@@ -333,7 +332,6 @@ function fillAnother() {
 
 <template>
   <div class="oa-leave">
-    <OaPageHero title="请假申请" subtitle="填写请假信息并提交审批，最终以服务端校验与流程分配为准" />
 
     <!-- 接口未接通：由真实 404 驱动，接口上线后自动消失 -->
     <a-alert
