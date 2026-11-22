@@ -23,7 +23,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
 import { message } from 'ant-design-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { openDirectConversation } from '../../api/im'
 import { ApiError } from '../../api/http'
 import { getContact, getContacts, getDepartmentTree } from '../../api/organization'
@@ -38,8 +38,9 @@ const EMPLOYEE_PAGE_SIZE = oaPaginationDefaults.defaultPageSize
 /** 姓名搜索防抖时长（毫秒）：边输入边查，但不至于每敲一个字打一次接口 */
 const SEARCH_DEBOUNCE_MS = 300
 
-/** 「发消息」成功后跳转到即时通讯的该会话 */
+/** 「发消息」成功后跳转到即时通讯的该会话；`route` 用于全局搜索的 `?employee=` 深链 */
 const router = useRouter()
+const route = useRoute()
 
 /**
  * 左栏树节点。这里显式定义结构、而不是把接口的 `DepartmentNode` 直接丢给 `a-tree`：
@@ -86,6 +87,12 @@ const keyword = ref('')
 const activeDepartmentCode = ref<string | null>(null)
 const activeDepartmentName = ref('全部')
 const selectedEmployeeId = ref<number | null>(null)
+
+/**
+ * 全局搜索结果用 `?employee=<id>` 深链进来的人。
+ * 他不一定在当前页的列表里（列表分页 + 部门筛选），所以要让 `syncSelection` 别把他换掉。
+ */
+const deepLinkedEmployeeId = ref<number | null>(null)
 
 /** 接口返回 403：整页只显示权限说明，不渲染部门与员工数据 */
 const permissionDenied = ref(false)
@@ -279,11 +286,27 @@ const selectedEmployee = computed<ContactEmployee | null>(() => {
 
 /** 选中的员工不在新一页数据里时回退到第一条，避免右栏停留在「上一页的人」 */
 function syncSelection() {
-  if (contacts.value.some((item) => item.id === selectedEmployeeId.value)) return
+  if (contacts.value.some((item) => item.id === selectedEmployeeId.value)) {
+    // 深链的人已经出现在列表里，之后按正常规则跟随列表
+    deepLinkedEmployeeId.value = null
+    return
+  }
+  // 深链进来的人可能不在当前页：保留选中，不要被换成第一行
+  if (deepLinkedEmployeeId.value !== null && selectedEmployeeId.value === deepLinkedEmployeeId.value) return
   const first = contacts.value[0]
   selectedEmployeeId.value = first ? first.id : null
   if (first) void loadContactDetail(first.id)
   else clearContactDetail()
+}
+
+/** 全局搜索跳过来时按 `?employee=` 选中并加载该员工（详情接口能拿到列表外的同事） */
+function applyEmployeeDeepLink() {
+  const raw = route.query.employee
+  const id = Number(typeof raw === 'string' ? raw : '')
+  if (!Number.isInteger(id) || id <= 0) return
+  deepLinkedEmployeeId.value = id
+  selectedEmployeeId.value = id
+  void loadContactDetail(id)
 }
 
 function clearContactDetail() {
@@ -316,9 +339,20 @@ async function loadContactDetail(id: number) {
   }
 }
 
+/** 用户自己改筛选/翻页/搜索时，深链的「保留选中」立刻失效（否则右栏会长期停在不属于当前筛选的人） */
+function clearEmployeeDeepLink() {
+  deepLinkedEmployeeId.value = null
+}
+
 function selectEmployee(id: number) {
+  // 用户自己点选后，深链的「保留选中」不再生效
+  deepLinkedEmployeeId.value = null
   selectedEmployeeId.value = id
   void loadContactDetail(id)
+  // 选中项同步到 URL：这样从搜索再点同一个人时 URL 会真实变化，深链 watch 能生效（否则重复导航是空操作）
+  if (route.query.employee !== String(id)) {
+    void router.replace({ query: { ...route.query, employee: String(id) } })
+  }
 }
 
 /**
@@ -353,6 +387,7 @@ function onDepartmentSelect(selectedKeys: (string | number)[]) {
   activeDepartmentCode.value = node.code
   activeDepartmentName.value = node.name
   listPage.value = 1
+  clearEmployeeDeepLink()
   void loadContacts()
 }
 
@@ -367,11 +402,13 @@ function clearSearchTimer() {
 function onSearchSubmit() {
   clearSearchTimer()
   listPage.value = 1
+  clearEmployeeDeepLink()
   void loadContacts()
 }
 
 function onPageChange(nextPage: number) {
   listPage.value = nextPage
+  clearEmployeeDeepLink()
   void loadContacts()
 }
 
@@ -388,6 +425,7 @@ watch(keyword, () => {
   searchTimer = setTimeout(() => {
     searchTimer = null
     listPage.value = 1
+    clearEmployeeDeepLink()
     void loadContacts()
   }, SEARCH_DEBOUNCE_MS)
 })
@@ -400,6 +438,18 @@ onBeforeUnmount(() => {
 
 void loadDepartmentTree()
 void loadContacts()
+// 全局搜索跳过来（`?employee=<id>`）：按它选中同事；之后 URL 变化也要跟着切
+applyEmployeeDeepLink()
+watch(
+  () => route.query.employee,
+  (raw) => {
+    // 用户点选同事时我们会把选中项同步进 URL（见 selectEmployee），
+    // 那种变化不需要再走一次深链逻辑，否则「保留选中」的豁免又会粘回来。
+    const id = Number(typeof raw === 'string' ? raw : '')
+    if (Number.isInteger(id) && id === selectedEmployeeId.value) return
+    applyEmployeeDeepLink()
+  },
+)
 
 /** 头像圈显示姓氏：中文取首字，拉丁字母转大写 */
 function avatarText(name: string): string {
@@ -514,7 +564,12 @@ function avatarText(name: string): string {
       <OaPanelCard title="员工信息">
         <template #icon><IdcardOutlined /></template>
         <div class="contacts-column__body">
-          <template v-if="selectedEmployee">
+          <!--
+            分支依据「有没有选中的人」（selectedEmployeeId），不是「资料到没到」：
+            从全局搜索深链进来的人可能不在当前页列表里，若按资料判断，
+            详情加载中与 404 说明都会被下面的通用空态吞掉。
+          -->
+          <template v-if="selectedEmployeeId">
             <!--
               详情接口 404（离职 / 不存在）或加载失败时：只给说明，**不展示列表里可能已过期的资料**，
               避免把「已经离职的同事」当成在职员工展示出来。
@@ -531,7 +586,7 @@ function avatarText(name: string): string {
               <a-descriptions-item label="加载中">正在获取员工信息…</a-descriptions-item>
             </a-descriptions>
 
-            <template v-else>
+            <template v-else-if="selectedEmployee">
             <div class="profile">
               <a-avatar :size="64" class="profile__avatar">
                 {{ avatarText(selectedEmployee.name) }}
@@ -595,6 +650,9 @@ function avatarText(name: string): string {
               </a-button>
             </div>
             </template>
+
+            <!-- 有选中的人、但详情与列表行都还没到（深链到列表外的同事时会出现）：给加载提示而不是通用空态 -->
+            <a-empty v-else description="正在获取员工信息…" />
           </template>
 
           <a-empty v-else description="请从员工列表中选择一位同事查看信息" />

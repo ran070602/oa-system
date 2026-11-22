@@ -9,10 +9,10 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   QuestionCircleOutlined,
-  SearchOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore } from '../stores/auth'
+import OaGlobalSearch from '../components/OaGlobalSearch.vue'
 import { useImStore } from '../stores/im'
 import { useNotificationsStore } from '../stores/notifications'
 import { visibleNavigation, type NavigationItem } from '../router/navigation'
@@ -129,11 +129,10 @@ function onUserMenuClick({ key }: { key: string | number }) {
   if (key === 'logout') void logout()
 }
 
-/** 全局搜索：后端搜索接口尚未提供，这里只做诚实的占位反馈，不做假搜索 */
-function onSearchIntent() {
-  message.info('全局搜索尚未开发：后端搜索接口未提供')
-}
-
+/**
+ * 全局搜索已由 `OaGlobalSearch` 组件接管（顶栏输入即搜 + 结果页），
+ * 这里不再需要占位提示。
+ */
 async function logout() {
   try {
     const outcome = await auth.logout()
@@ -230,19 +229,7 @@ async function logout() {
           <h1 class="oa-header__title">{{ pageTitle }}</h1>
         </div>
 
-        <div class="oa-header__search" role="search">
-          <SearchOutlined class="oa-header__search-icon" />
-          <input
-            class="oa-header__search-input"
-            type="text"
-            readonly
-            placeholder="搜索申请、人员、流程..."
-            aria-label="全局搜索"
-            @click="onSearchIntent"
-            @keydown.enter.prevent="onSearchIntent"
-          >
-          <span class="oa-header__search-kbd">Ctrl + K</span>
-        </div>
+        <OaGlobalSearch />
 
         <div class="oa-header__right">
           <!--
@@ -391,37 +378,7 @@ async function logout() {
 .oa-header__left { display: flex; flex: none; align-items: center; gap: 10px; }
 .oa-header__title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--oa-text-strong); }
 
-.oa-header__search {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  max-width: 420px;
-  height: 34px;
-  margin: 0 auto;
-  padding: 0 12px;
-  background: var(--oa-search-bg);
-  border-radius: var(--oa-radius);
-}
-
-.oa-header__search-icon { color: var(--oa-text-tertiary); }
-.oa-header__search-input {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--oa-text);
-  background: transparent;
-  border: 0;
-  outline: none;
-  cursor: pointer;
-}
-.oa-header__search-kbd {
-  flex: none;
-  font-size: 11px;
-  color: var(--oa-text-tertiary);
-  white-space: nowrap;
-}
+/* 顶栏搜索框的样式随 `OaGlobalSearch` 组件一起搬到 `components/OaGlobalSearch.vue` */
 
 .oa-header__right { display: flex; flex: none; align-items: center; gap: 6px; }
 
