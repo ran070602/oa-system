@@ -48,10 +48,9 @@ public class BusinessTripService {
             }
             return receipt(previous.id(), previous.createdAt());
         }
-        long hours;
-        try { hours = request.validate(Instant.now()); }
+        try { request.validate(Instant.now()); }
         catch (IllegalArgumentException e) { throw invalid(e.getMessage()); }
-        var people = approvers.resolveLeaveApprovers(employeeId, hours);
+        var people = approvers.resolveApprovers(employeeId, ApproverDirectory.ApprovalType.BUSINESS_TRIP);
         periods.check(employeeId, request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime());
         var application = new BusinessTripInsert(employeeId, request.businessType(), request.departureCity(), request.destinationCity(),
                 request.startTime().toLocalDateTime(), request.endTime().toLocalDateTime(), request.estimatedAmount(),

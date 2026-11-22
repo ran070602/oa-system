@@ -123,16 +123,17 @@ class TravelDatabaseIT {
         var request = new BusinessTripRequest("OTHER", "上海", "北京", start, start.plusHours(1), null, "decision-race fixture", null, UUID.randomUUID().toString());
         long id = Long.parseLong(trips.submit(3,request).applicationId());
         String process = jdbc.queryForObject("SELECT process_instance_id FROM oa_business_trip WHERE id=?",String.class,id);
+        actions.complete(tasks.createTaskQuery().processInstanceId(process).singleResult().getId(),2,"E002","fixture","APPROVE",null);
         String task = tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
         var gate = new java.util.concurrent.CountDownLatch(1);
         var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
-            var approval = pool.submit(() -> { gate.await(); try { actions.complete(task,2,"E002","负责人","APPROVE",null); return "ok"; } catch (BusinessException failure) { return failure.code(); } });
+            var approval = pool.submit(() -> { gate.await(); try { actions.complete(task,1,"E001","负责人","APPROVE",null); return "ok"; } catch (BusinessException failure) { return failure.code(); } });
             var withdrawal = pool.submit(() -> { gate.await(); try { actions.withdraw(id,3,"员工"); return "ok"; } catch (BusinessException failure) { return failure.code(); } });
             gate.countDown();
             var results = java.util.List.of(approval.get(),withdrawal.get());
             assertThat(results.stream().filter("ok"::equals)).hasSize(1);
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_business_trip_event WHERE application_id=?",Long.class,id)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_business_trip_event WHERE application_id=?",Long.class,id)).isEqualTo(2);
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
         } finally { pool.shutdownNow(); }
     }

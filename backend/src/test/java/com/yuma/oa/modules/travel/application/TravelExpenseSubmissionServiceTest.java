@@ -22,16 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/**
- * 差旅报销提交的审批人规则。
- *
- * <p>已确认的验收条件（{@code docs/api/travel-v1-implementation.md}）：普通员工提交 71、72、73 小时的报销，
- * 三笔都**只生成部门负责人的一级待办**，未加签时该负责人同意后流程结束、没有总部待办。
- *
- * <p>这里用替身覆盖「员工具备二级审批人也只传一级」这一关键分支：审批人解析器按时长返回两人时，
- * 提交仍必须只把第一个人写进流程变量，并且显式把 {@code secondApprover} 置空
- * （BPMN 网关条件依赖该变量存在）。
- */
+/** 报销无论时长均先直属负责人、再财务复核。 */
 class TravelExpenseSubmissionServiceTest {
 
     private static final long EMPLOYEE_ID = 3L;
@@ -54,11 +45,10 @@ class TravelExpenseSubmissionServiceTest {
     }
 
     @Test
-    void 长时长报销只产生一级待办() {
+    void 报销产生直属负责人和财务两级待办() {
         var requestId = UUID.randomUUID().toString();
         stubDraft(81, requestId);
-        when(approvers.resolveImmediateApprover(EMPLOYEE_ID)).thenReturn(
-                new ApproverDirectory.Approver(2L, "E002", "fixture"));
+        when(approvers.resolveApprovers(EMPLOYEE_ID, ApproverDirectory.ApprovalType.TRAVEL_EXPENSE)).thenReturn(java.util.List.of(new ApproverDirectory.Approver(2L, "E002", "fixture"), new ApproverDirectory.Approver(12L, "E012", "fixture")));
         var process = mock(ProcessInstance.class);
         when(process.getId()).thenReturn("proc-1");
         when(runtime.startProcessInstanceByKey(anyString(), anyString(), any())).thenReturn(process);
@@ -71,10 +61,10 @@ class TravelExpenseSubmissionServiceTest {
         ArgumentCaptor<Map<String, Object>> vars = ArgumentCaptor.forClass(Map.class);
         verify(runtime).startProcessInstanceByKey(eq("oaTravelExpenseV1"), eq("expense:" + DRAFT_ID), vars.capture());
         assertThat(vars.getValue())
-                .as("只取第一级（部门负责人）")
+                .as("第一级为直属负责人")
                 .containsEntry("firstApprover", "E002")
-                .as("不能把第二级写进流程，否则会产生总部待办")
-                .containsEntry("secondApprover", null);
+                .as("第二级为财务复核")
+                .containsEntry("secondApprover", "E012");
     }
 
     /** 造一份「未提交」的草稿行，并让提交路径上的查询都命中替身。 */

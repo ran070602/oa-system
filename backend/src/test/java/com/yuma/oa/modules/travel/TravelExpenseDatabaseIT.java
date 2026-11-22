@@ -68,7 +68,7 @@ class TravelExpenseDatabaseIT {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {71, 72, 73})
-    void departmentApprovalEndsExpenseProcess(int hours) {
+    void financeReviewEndsExpenseProcess(int hours) {
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {
             var start = OffsetDateTime.parse("2020-01-01T09:00:00+08:00");
             var key = java.util.UUID.randomUUID().toString();
@@ -89,6 +89,11 @@ class TravelExpenseDatabaseIT {
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                     .hasMessageContaining("403");
             actions.complete(task.getId(), 2, "E002", "fixture", "APPROVE", null);
+            var financeTask = tasks.createTaskQuery().processInstanceId(process.getId()).singleResult();
+            assertThat(financeTask.getAssignee()).isEqualTo("E012");
+            assertThatThrownBy(() -> actions.complete(financeTask.getId(), 2, "E002", "fixture", "APPROVE", null))
+                    .isInstanceOf(com.yuma.oa.common.exception.BusinessException.class);
+            actions.complete(financeTask.getId(), 12, "E012", "fixture", "APPROVE", null);
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(process.getId()).count()).isZero();
             assertThat(queries.mine(3, 1, 100).records()).anySatisfy(row -> {
                 assertThat(row.applicationId()).isEqualTo(Long.toString(id));
@@ -99,7 +104,7 @@ class TravelExpenseDatabaseIT {
                 assertThat(row.action()).isEqualTo("APPROVE");
             });
             assertThat(queries.detail(id, 2, "E002", false, true, false).history())
-                    .extracting(TravelExpenseQueryRepository.Event::action).containsExactly("SUBMIT", "APPROVE");
+                    .extracting(TravelExpenseQueryRepository.Event::action).containsExactly("SUBMIT", "APPROVE", "APPROVE");
             tx.setRollbackOnly();
         });
     }

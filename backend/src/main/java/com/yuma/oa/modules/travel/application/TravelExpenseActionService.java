@@ -12,10 +12,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * 差旅报销的办理与撤回。审批链是**单级**的：只有一级审批（部门负责人），
- * 因此一级审批完成即为终节点；流程结束前可撤回，撤回后当前待办随流程实例一起消失。
- */
+/** 按实例既定节点办理和撤回，兼容历史单级流程与新两级流程。 */
 @Service
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor

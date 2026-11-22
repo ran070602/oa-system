@@ -71,7 +71,7 @@ class LeaveDatabaseIT {
         assertThat(runtime.createProcessInstanceQuery().processInstanceId(processId[0]).count()).isZero();
     }
 
-    @Test void engineRoutesThresholdAndDepartmentManager() {
+    @Test void engineRoutesSingleLevelRegardlessOfDuration() {
         var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(18000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(3000)).withMinute(0).withSecond(0).withNano(0);
         new TransactionTemplate(transactions).executeWithoutResult(status -> {
             var one = service.submit(3, new LeaveSubmissionService.Request("PERSONAL", start, start.plusHours(71), "route fixture", UUID.randomUUID().toString()));
@@ -86,7 +86,7 @@ class LeaveDatabaseIT {
             tasks.complete(tasks.createTaskQuery().processInstanceId(oneId).singleResult().getId());
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(oneId).count()).isZero();
             tasks.complete(tasks.createTaskQuery().processInstanceId(twoId).singleResult().getId());
-            assertThat(tasks.createTaskQuery().processInstanceId(twoId).taskAssignee("E001").count()).isEqualTo(1);
+            assertThat(runtime.createProcessInstanceQuery().processInstanceId(twoId).count()).isZero();
             assertThat(tasks.createTaskQuery().processInstanceId(leadId).taskAssignee("E001").count()).isEqualTo(1);
             tasks.complete(tasks.createTaskQuery().processInstanceId(leadId).singleResult().getId());
             assertThat(runtime.createProcessInstanceQuery().processInstanceId(leadId).count()).isZero();
@@ -131,7 +131,7 @@ class LeaveDatabaseIT {
                 .header("Authorization", "Bearer " + employee).contentType("application/json").content(body)).andReturn().getResponse();
         assertThat(preview.getStatus()).isEqualTo(200);
         assertThat(json.readTree(preview.getContentAsString()).path("data").path("durationHours").asLong()).isEqualTo(72);
-        assertThat(json.readTree(preview.getContentAsString()).path("data").path("estimatedNodes").size()).isEqualTo(2);
+        assertThat(json.readTree(preview.getContentAsString()).path("data").path("estimatedNodes").size()).isEqualTo(1);
         var headquartersPreview = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/preview")
                 .header("Authorization", "Bearer " + headquartersEmployee).contentType("application/json").content(body)).andReturn().getResponse();
         assertThat(headquartersPreview.getStatus()).isEqualTo(200);
@@ -250,7 +250,7 @@ class LeaveDatabaseIT {
                 .header("Origin", "http://localhost:5173").header("X-OA-CSRF", "1").cookie(renewed)).andReturn().getResponse().getStatus()).isEqualTo(200);
     }
 
-    @Test void secondLevelWithdrawAndDetailPermissions() throws Exception {
+    @Test void completedSingleLevelCannotWithdrawAndDetailPermissions() throws Exception {
         String employee = login("demo.engineer", System.getenv("OA_LEAVE_IT_EMP_PASSWORD"));
         String manager = login("demo.techlead", System.getenv("OA_LEAVE_IT_MANAGER_PASSWORD"));
         String director = login("demo.director", System.getenv("OA_LEAVE_IT_DIRECTOR_PASSWORD"));
@@ -264,20 +264,20 @@ class LeaveDatabaseIT {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isZero();
         assertThat(postDecision(manager, task, "APPROVE", null)).isEqualTo(200);
         assertThat(postDecision(manager, task, "APPROVE", null)).isEqualTo(409);
-        assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isEqualTo(1);
+        assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
         assertThat(getDetail(outsider,id).getStatus()).isEqualTo(403);
         var managerDetail = getDetail(manager,id);
         assertThat(managerDetail.getStatus()).isEqualTo(200);
         assertThat(json.readTree(managerDetail.getContentAsString()).path("data").path("currentTask").isNull()).isTrue();
         assertThat(getDetail(director,id).getStatus()).isEqualTo(200);
         var withdrawn = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/leave-applications/"+id+"/withdraw").header("Authorization","Bearer "+employee)).andReturn().getResponse();
-        assertThat(withdrawn.getStatus()).isEqualTo(200);
+        assertThat(withdrawn.getStatus()).isEqualTo(409);
         assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
         var detail = getDetail(employee,id);
         assertThat(detail.getStatus()).isEqualTo(200);
         var data = json.readTree(detail.getContentAsString()).path("data");
-        assertThat(data.path("application").path("status").asText()).isEqualTo("WITHDRAWN");
-        assertThat(data.path("history").size()).isEqualTo(3);
+        assertThat(data.path("application").path("status").asText()).isEqualTo("APPROVED");
+        assertThat(data.path("history").size()).isEqualTo(2);
         var done = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/approval-tasks").param("scope","done").param("size","100").header("Authorization","Bearer "+manager)).andReturn().getResponse();
         assertThat(done.getStatus()).isEqualTo(200);
         assertThat(done.getContentAsString()).contains("\"applicationId\":\""+id+"\"");
@@ -330,7 +330,7 @@ class LeaveDatabaseIT {
         assertThatThrownBy(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
             try { assertThat(postDecision(manager,task,"APPROVE","reviewed")).isEqualTo(200); }
             catch (Exception e) { throw new IllegalStateException(e); }
-            assertThat(tasks.createTaskQuery().processInstanceId(process).taskAssignee("E001").count()).isEqualTo(1);
+            assertThat(runtime.createProcessInstanceQuery().processInstanceId(process).count()).isZero();
             throw new IllegalStateException("action-rollback-probe");
         })).hasMessage("action-rollback-probe");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM oa_leave_event WHERE application_id=?", Long.class, id)).isZero();

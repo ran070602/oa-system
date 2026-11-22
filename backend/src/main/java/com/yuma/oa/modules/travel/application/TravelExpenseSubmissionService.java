@@ -30,8 +30,7 @@ import java.util.List;
  *
  * <p>报销单由草稿接口先创建（附件也挂在草稿上），提交只做「草稿 → 审批中」的一次性状态跃迁，
  * 因此申请人、金额、时间等业务字段都从草稿行读取并复核，请求体只带草稿 ID 与幂等键。
- * 审批人规则：**单级审批，只有部门负责人**（申请人本人是部门负责人时为总部负责人），
- * 与请假的「按时长追加二级」**不同**——已确认的验收条件是 71/72/73 小时都只产生一级待办。
+ * 审批人规则：直属负责人后进行财务复核，申请人与两级办理人互不重复。
  * 审批人解析仍复用 {@link ApproverDirectory}，以获得一致的空值与自审拒绝校验。
  */
 @Service
@@ -72,7 +71,7 @@ public class TravelExpenseSubmissionService {
         return start(employeeId, id, request.requestId(), fingerprint);
     }
 
-    /** 依次锁定申请人和草稿，复核归属及幂等键后发起单级报销审批。 */
+    /** 依次锁定申请人和草稿，复核归属及幂等键后发起报销审批。 */
     @Transactional
     public Receipt submit(long employeeId, long draftId, String requestId) {
         validateKey(requestId);
@@ -104,11 +103,11 @@ public class TravelExpenseSubmissionService {
     }
 
     private Receipt start(long employeeId, long draftId, String requestId, byte[] fingerprint) {
-        var approver = approvers.resolveImmediateApprover(employeeId);
+        var people = approvers.resolveApprovers(employeeId, ApproverDirectory.ApprovalType.TRAVEL_EXPENSE);
         var vars = new HashMap<String,Object>();
-        vars.put("firstApprover", approver.employeeNo());
+        vars.put("firstApprover", people.getFirst().employeeNo());
         // 必须显式写入 null 而不是省略该键：BPMN 网关条件 `${secondApprover != null}` 依赖它存在
-        vars.put("secondApprover", null);
+        vars.put("secondApprover", people.size() > 1 ? people.get(1).employeeNo() : null);
         var process = runtime.startProcessInstanceByKey("oaTravelExpenseV1", "expense:"+draftId, vars);
         // request_id/request_fingerprint 复用为提交幂等键：草稿创建幂等键与提交键同列，避免新增重复列
         if (drafts.markSubmitted(draftId, process.getId(), requestId, fingerprint) != 1) {

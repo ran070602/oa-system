@@ -14,52 +14,93 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class OrganizationApproverDirectory implements ApproverDirectory {
     private final LeaveApproverMapper mapper;
+    private final ApprovalRoutingProperties properties;
 
-    /** 按 72 小时阈值决定是否追加总部审批人。 */
     @Override
     public List<Approver> resolveLeaveApprovers(long applicantId, long durationHours) {
-        return resolve(applicantId, durationHours >= 72);
+        return resolveApprovers(applicantId, ApprovalType.LEAVE);
     }
 
-    /** 依据组织层级为单级审批选取负责人。 */
     @Override
     public Approver resolveImmediateApprover(long applicantId) {
-        return resolve(applicantId, false).getFirst();
+        return resolveApprovers(applicantId, ApprovalType.LEAVE).getFirst();
     }
 
-    /** 沿部门树查找有效负责人并检查自审和组织环路。 */
-    private List<Approver> resolve(long applicantId, boolean includeRoot) {
-        Long departmentId = mapper.departmentId(applicantId);
-        if (departmentId == null) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
-        var department = mapper.department(departmentId);
-        if (department == null) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
-        var current = department;
-        var visited = new HashSet<Long>();
-        while (true) {
-            if (!visited.add(current.id())) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
-            if (current.parentId() == null) break;
-            current = mapper.department(current.parentId());
-            if (current == null) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
+    @Override
+    public List<Approver> resolveApprovers(long applicantId, ApprovalType type) {
+        var hierarchy = hierarchy(applicantId);
+        var rootId = hierarchy.getLast().managerId();
+        if (rootId != null && rootId == applicantId) {
+            throw new BusinessException(ErrorCode.APPLICANT_APPROVAL_UNSUPPORTED);
         }
-        Long rootManagerId = current.managerId();
-        if (rootManagerId != null && rootManagerId == applicantId) throw new BusinessException(ErrorCode.APPLICANT_APPROVAL_UNSUPPORTED);
-        boolean applicantManagesDepartment = department.managerId() != null && department.managerId() == applicantId;
-        var approvers = new ArrayList<Approver>();
-        if (!applicantManagesDepartment) approvers.add(validManager(department.managerId(), applicantId));
-        if (applicantManagesDepartment || includeRoot) {
-            var root = validManager(rootManagerId, applicantId);
-            if (approvers.stream().noneMatch(person -> person.employeeId() == root.employeeId())) {
-                approvers.add(root);
+        // 未设置负责人或负责人本人申请时向上寻找；已指定但失效的负责人不能静默替换。
+        Approver first = null;
+        for (var department : hierarchy) {
+            if (department.managerId() != null && department.managerId() != applicantId) {
+                first = validManager(department.managerId(), applicantId);
+                break;
             }
         }
-        return List.copyOf(approvers);
+        if (first == null) throw unavailable();
+        var result = new ArrayList<Approver>();
+        result.add(first);
+        switch (type) {
+            case LEAVE, OVERTIME -> { }
+            case BUSINESS_TRIP -> addDistinct(result, validManager(rootId, applicantId));
+            case TRAVEL_EXPENSE, EXPENSE -> result.add(financeReviewer(applicantId, first));
+            case REGULARIZATION, RESIGNATION -> {
+                var hr = mapper.departmentByCode("HR");
+                if (hr == null || hr.managerId() == null) throw unavailable();
+                // 人事负责人本人只经总部；人事负责人已在一级时改由总部复核。
+                if (hr.managerId() == applicantId || hr.managerId() == first.employeeId()) {
+                    addDistinct(result, validManager(rootId, applicantId));
+                } else {
+                    addDistinct(result, validManager(hr.managerId(), applicantId));
+                }
+            }
+        }
+        return List.copyOf(result);
     }
 
-    /** 校验负责人存在、在职且与申请人不同。 */
+    private Approver financeReviewer(long applicantId, Approver first) {
+        var finance = mapper.departmentByCode("FIN");
+        if (finance == null || finance.managerId() == null) throw unavailable();
+        if (finance.managerId() != applicantId && finance.managerId() != first.employeeId()) {
+            return validManager(finance.managerId(), applicantId);
+        }
+        for (var employeeNo : properties.getFinanceAlternateEmployeeNos()) {
+            Long id = mapper.employeeInDepartment(employeeNo, finance.id());
+            if (id == null) throw unavailable();
+            if (id != applicantId && id != first.employeeId()) return validManager(id, applicantId);
+        }
+        throw unavailable();
+    }
+
+    private List<LeaveApproverMapper.Department> hierarchy(long applicantId) {
+        var departmentId = mapper.departmentId(applicantId);
+        var path = new ArrayList<LeaveApproverMapper.Department>();
+        var visited = new HashSet<Long>();
+        while (departmentId != null) {
+            if (!visited.add(departmentId)) throw unavailable();
+            var department = mapper.department(departmentId);
+            if (department == null) throw unavailable();
+            path.add(department);
+            departmentId = department.parentId();
+        }
+        if (path.isEmpty()) throw unavailable();
+        return path;
+    }
+
+    private void addDistinct(List<Approver> result, Approver person) {
+        if (result.stream().noneMatch(a -> a.employeeId() == person.employeeId())) result.add(person);
+    }
+
     private Approver validManager(Long id, long applicantId) {
-        if (id == null || id == applicantId) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
+        if (id == null || id == applicantId) throw unavailable();
         var person = mapper.employee(id);
-        if (person == null || !person.active()) throw new BusinessException(ErrorCode.APPROVER_UNAVAILABLE);
+        if (person == null || !person.active()) throw unavailable();
         return new Approver(person.id(), person.employeeNo(), person.name());
     }
+
+    private BusinessException unavailable() { return new BusinessException(ErrorCode.APPROVER_UNAVAILABLE); }
 }
