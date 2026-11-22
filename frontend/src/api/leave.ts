@@ -81,7 +81,7 @@ export function completeApprovalTask(taskId: string, request: CompleteTaskReques
 
 /**
  * 申请人撤回。**后端尚未实现**。
- * 规则：流程结束前可撤回，**包括二级待办期间**。
+ * 规则：流程结束前可撤回，**包括后续审批节点待办期间**（层级由后端按审批路径规则解析，前端不假设级数）。
  */
 export function withdrawLeaveApplication(applicationId: string, request: WithdrawRequest = {}): Promise<void> {
   return postData(`/v1/leave-applications/${encodeURIComponent(applicationId)}/withdraw`, request)

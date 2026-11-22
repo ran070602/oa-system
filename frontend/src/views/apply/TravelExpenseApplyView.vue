@@ -10,8 +10,9 @@
  *
  * 表单与所选凭证通过同一次请求提交。
  *
- * 审批规则：**单级审批，只有部门负责人**（已确认的验收条件：71/72/73 小时都只产生一级待办、不产生总部待办），
- * 与请假/出差「按时长追加二级」的规则**不同**；审批人由后端解析，前端不参与；
+ * 审批规则：按 2026-11 审批路径规则由后端解析（差旅报销：直属负责人 → 财务复核），
+ * 一级同意后单据仍是 PENDING，财务复核同意才 APPROVED；前端不参与解析、也不假设层级数，
+ * 页面只说「审批人由服务端解析」，进度看审批中心；
  * 若后端审批端点尚未部署，页面如实提示「审批接口尚未接通」，绝不假装已提交。
  */
 import { computed, reactive, ref } from 'vue'
@@ -214,7 +215,7 @@ function removeFile(index: number) {
       <a-result
         status="success"
         title="差旅报销已提交审批"
-        sub-title="已进入审批流程（由部门负责人审批），可在「审批中心 · 我的申请」查看进度。"
+        sub-title="已进入审批流程，审批人由服务端按当前组织解析，可在「审批中心 · 我的申请」查看进度。"
       >
         <template #extra>
           <a-descriptions bordered :column="1" size="small" class="oa-expense__receipt">

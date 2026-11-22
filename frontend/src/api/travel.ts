@@ -147,7 +147,7 @@ export function completeTravelExpenseTask(
   return postData(`/v1/travel-expenses/tasks/${encodeURIComponent(taskId)}/complete`, decision)
 }
 
-/** 撤回报销申请。流程结束前可撤回（含二级待办期间） */
+/** 撤回报销申请。流程结束前可撤回（含后续审批节点待办期间） */
 export function withdrawTravelExpense(id: string): Promise<unknown> {
   return postData(`/v1/travel-expenses/${encodeURIComponent(id)}/withdraw`, {})
 }

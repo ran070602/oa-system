@@ -460,7 +460,7 @@ function fillAnother() {
             <div class="oa-leave__preview-head">
               <a-tag color="warning">{{ PREVIEW_LABEL }}</a-tag>
               <span class="oa-leave__hint">
-                根据当前假别与时长估算，<strong>不是提交结果</strong>；实际审批人与节点以提交后的服务端分配为准。
+                按当前组织与申请信息由服务端实时解析，<strong>不是提交结果</strong>；实际审批人与节点以提交后的服务端分配为准。
               </span>
             </div>
 

@@ -72,7 +72,7 @@ const applicantInitial = computed(() => props.row?.applicantName?.slice(0, 1) ||
  * 流程进度摘要：**只用能确证的量**。
  * - 已发生的节点数 = `history` 长度（提交申请也算一个已完成的步骤）；
  * - 当前节点 = 契约里的 `currentNode`。
- * 契约没有「节点总数」字段，当前节点之后还有没有二级审批无从得知，
+ * 契约没有「节点总数」字段，当前节点之后还有没有后续审批节点无从得知，
  * 因此不写「已完成 2 / 3 节点」这种分母 —— 宁可不显示也不编一个数字。
  */
 const progressSummary = computed(() => {

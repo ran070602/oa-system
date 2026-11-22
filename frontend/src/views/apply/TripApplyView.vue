@@ -9,7 +9,8 @@
  * 接口以后端 `modules/travel` 为准，前端不改设计：
  * - `POST /v1/business-trips` 提交（`leave.submit`）；
  * - `requestId` 为规范小写 UUID，同内容重试返回原单（幂等）；
- * - 审批人为部门负责人，审批链规则与请假一致（由后端解析，前端不参与）；
+ * - 审批链由后端按 2026-11 审批路径规则解析（出差：直属负责人 → 总部负责人，按员工去重），
+ *   前端不参与、也不假设层级数；页面只如实说明「审批人由服务端解析」；
  * - 后端**没有**出差的 preview 端点，所以本页**不放**「预计审批路径」区块 ——
  *   宁可不显示，也不编一个假节点（请假有真实 preview，才有那一块）。
  *
@@ -310,7 +311,7 @@ function resetForAnother() {
       <a-result
         status="success"
         title="出差申请已提交"
-        sub-title="已进入审批流程（审批人按部门负责人解析，与请假一致），可在「审批中心 · 我的申请」查看进度。"
+        sub-title="已进入审批流程，审批人由服务端按当前组织解析，可在「审批中心 · 我的申请」查看进度。"
       >
         <template #extra>
           <a-descriptions bordered :column="1" size="small" class="oa-trip__receipt">

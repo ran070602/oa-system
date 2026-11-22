@@ -330,6 +330,27 @@ export function classifyTravelError(error: unknown): TravelErrorInfo {
         detail: message || '该时段已有请假或出差申请，请先撤回冲突的申请，或调整本次时间。',
         fieldErrors: { startTime: '该时段已有请假或出差申请', endTime: '该时段已有请假或出差申请' },
       })
+    /*
+     * 2026-11 审批路径规则引入的两个 422（`docs/api/approval-routing-rules-2026-11.md`）：
+     * - APPLICANT_APPROVAL_UNSUPPORTED：总部负责人本人申请一律不支持（不能自审）；
+     * - APPROVER_UNAVAILABLE：必要审批人缺失/失效/缺少办理权限（含财务复核人不可用）。
+     * 它们的语义是「这次提交不被接受」，不是「组织配置查不到人」，
+     * 所以不能落到下面 status===422 的通用标题「无法确定审批人」上——那个标题会误导。
+     */
+    case 'APPROVER_UNAVAILABLE':
+      return withFields({
+        // 出差/报销的错误范围类型没有 'form'：这两个码是「服务端拒绝本次提交」，用 'server'
+        scope: 'server',
+        title: '无法确定有效审批人',
+        detail: message || '当前组织关系下没有可用的审批人，请联系管理员。已填内容已保留。',
+      })
+    case 'APPLICANT_APPROVAL_UNSUPPORTED':
+      return withFields({
+        // 出差/报销的错误范围类型没有 'form'：这两个码是「服务端拒绝本次提交」，用 'server'
+        scope: 'server',
+        title: '该情形暂不支持',
+        detail: message || '总部负责人本人申请暂不支持提交。已填内容已保留。',
+      })
     default:
       break
   }

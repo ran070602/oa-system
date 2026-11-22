@@ -323,18 +323,23 @@ function baseClassify(error: unknown): LeaveErrorInfo {
           '待审批和已通过的申请会占用时段；与历史记录冲突、历史状态无法确认时也会被保守阻止。请调整开始或结束时间后重试。',
         keepRequestId: false,
       }
+    /*
+     * 审批路径规则（2026-11）引入的两个 422。
+     * 口径与出差/报销的 `classifyTravelError` 对齐：**标题是类别名，详情优先用服务端原话**
+     * （服务端会说明是缺审批人还是本人申请不支持），拿不到原话才回落到固定文案。
+     */
     case 'APPROVER_UNAVAILABLE':
       return {
         scope: 'form',
         title: '无法确定有效审批人',
-        detail: '当前组织关系下没有可用的审批人，请联系管理员。已填内容已保留。',
+        detail: rawMessage || '当前组织关系下没有可用的审批人，请联系管理员。已填内容已保留。',
         keepRequestId: false,
       }
     case 'APPLICANT_APPROVAL_UNSUPPORTED':
       return {
         scope: 'form',
         title: '该情形暂不支持',
-        detail: '总部负责人本人申请暂不支持提交。已填内容已保留。',
+        detail: rawMessage || '总部负责人本人申请暂不支持提交。已填内容已保留。',
         keepRequestId: false,
       }
     case 'IDEMPOTENCY_KEY_REUSED':

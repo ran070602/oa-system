@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   REASON_MAX_LENGTH,
   beijingNowWallClock,
@@ -200,11 +200,17 @@ describe('错误分类（契约错误码表）', () => {
     expect(info.detail).toContain('不要直接重试')
   })
 
-  it('审批人不可用类 → 保留表单内容', () => {
+  it('审批人不可用类 → 保留表单内容，且优先显示服务端原话', () => {
     for (const code of ['APPROVER_UNAVAILABLE', 'APPLICANT_APPROVAL_UNSUPPORTED']) {
-      const info = classifyLeaveError(new ApiError('x', 422, code))
-      expect(info.scope).toBe('form')
-      expect(info.detail).toContain('已填内容已保留')
+      // 有服务端原话时用原话（与出差/报销的口径一致）
+      const withMessage = classifyLeaveError(new ApiError('总部负责人本人申请暂不支持提交', 422, code))
+      expect(withMessage.scope).toBe('form')
+      expect(withMessage.detail).toContain('总部负责人本人申请暂不支持提交')
+
+      // 拿不到原话时回落到固定文案，并说明内容已保留
+      const withoutMessage = classifyLeaveError(new ApiError('', 422, code))
+      expect(withoutMessage.scope).toBe('form')
+      expect(withoutMessage.detail).toContain('已填内容已保留')
     }
   })
 

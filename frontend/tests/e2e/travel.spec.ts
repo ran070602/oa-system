@@ -9,7 +9,7 @@ import { loginAs, stubAuthBackend } from './support/auth'
  *
  * 本批覆盖的四条用户要求：
  * 1. 红字只在「字段被交互过」或「点过提交」之后出现，进页面不飘红（与请假一致）；
- * 2. 审批人为部门负责人、规则与请假一致（后端解析，前端只如实描述）；
+ * 2. 审批链由后端按 2026-11 审批路径规则解析（出差：直属负责人 → 总部）；前端不写死层级，只如实描述；
  * 3. 报销页去掉「草稿」概念，凭证附件是**表单里的一个字段**，且「先保存再上传」；
  * 4. 出差城市是国内城市下拉，且允许「其他」手工输入。
  */
@@ -154,7 +154,7 @@ test('出差页：城市选「其他」时允许手工输入城市名', async ({
 
 /* ========================== 需求 2：审批人口径 ========================== */
 
-test('出差页：结果页说明审批人按部门负责人解析（与请假一致）', async ({ page }) => {
+test('出差页：结果页不硬编码审批层级，只说审批人由服务端解析', async ({ page }) => {
   await page.route(TRIP_SUBMIT_URL, (r) => r.fulfill(ok({ applicationId: '79', submittedAt: '2026-11-16T12:00:00+08:00' })))
   await login(page)
   await openApply(page, '出差')
@@ -168,7 +168,8 @@ test('出差页：结果页说明审批人按部门负责人解析（与请假�
   await page.getByRole('button', { name: /提交申请|提交中/ }).click()
 
   await expect(page.getByText('出差申请已提交', { exact: true })).toBeVisible()
-  await expect(page.getByText(/审批人按部门负责人解析，与请假一致/)).toBeVisible()
+  // 2026-11 起审批链由后端按路径规则解析（出差：直属负责人 → 总部），页面不得写死层级或口径
+  await expect(page.getByText(/审批人由服务端按当前组织解析/)).toBeVisible()
 })
 
 /* ============================ 出差：契约与错误 ============================ */
@@ -305,4 +306,51 @@ test('报销页：没有凭证也可以直接提交', async ({ page }) => {
   await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('无凭证报销')
   await page.getByRole('button', { name: /提交审批/ }).click()
   await expect(page.getByText('差旅报销已提交审批', { exact: true })).toBeVisible()
+})
+
+/*
+ * 2026-11 审批路径规则（`docs/api/approval-routing-rules-2026-11.md`）新增的两个 422：
+ * 出差与差旅报销都必须把它们如实地当成「这次提交不被接受」，而不是通用的「查不到审批人」。
+ */
+test('出差页：总部负责人本人申请（422 APPLICANT_APPROVAL_UNSUPPORTED）显示对应标题与服务端原话', async ({ page }) => {
+  await page.route(TRIP_SUBMIT_URL, (r) =>
+    r.fulfill(fail(422, 'APPLICANT_APPROVAL_UNSUPPORTED', '总部负责人本人申请暂不支持提交')))
+
+  await login(page)
+  await openApply(page, '出差')
+  await page.getByText('客户拜访', { exact: true }).click()
+  await pickCity(page, '出发城市', '上海')
+  await pickCity(page, '目的城市', '杭州')
+  await page.getByPlaceholder('请说明出差目的与安排').fill('总部负责人申请测试')
+  await fillPicker(page, '选择开始时间（整点）', `${day(20)} 09:00`)
+  await fillPicker(page, '选择结束时间（整点）', `${day(21)} 09:00`)
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+
+  const alert = page.locator('.ant-alert').filter({ hasText: '该情形暂不支持' })
+  await expect(alert).toBeVisible()
+  await expect(alert.getByText(/总部负责人本人申请暂不支持提交/)).toBeVisible()
+  // 不能落到通用的「无法确定审批人」标题上，也不能谎报提交成功
+  await expect(page.locator('.ant-alert').filter({ hasText: '无法确定审批人' })).toHaveCount(0)
+  await expect(page.getByText('出差申请已提交', { exact: true })).toHaveCount(0)
+  // 已填内容保留
+  await expect(page.getByPlaceholder('请说明出差目的与安排')).toHaveValue('总部负责人申请测试')
+})
+
+test('报销页：缺少可用财务复核人（422 APPROVER_UNAVAILABLE）如实提示，不谎报提交', async ({ page }) => {
+  await page.route(EXPENSE_SUBMIT_URL, (r) =>
+    r.fulfill(fail(422, 'APPROVER_UNAVAILABLE', '必要审批人缺失或缺少办理权限')))
+
+  await login(page)
+  await openApply(page, '差旅报销')
+  await page.getByText('项目实施', { exact: true }).click()
+  await fillPicker(page, '选择开始时间（整点）', `${day(-6)} 09:00`)
+  await fillPicker(page, '选择结束时间（整点）', `${day(-4)} 18:00`)
+  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('财务复核人不可用测试')
+  await page.getByRole('button', { name: /提交审批/ }).click()
+
+  const alert = page.locator('.ant-alert').filter({ hasText: '无法确定有效审批人' })
+  await expect(alert).toBeVisible()
+  await expect(alert.getByText(/必要审批人缺失或缺少办理权限/)).toBeVisible()
+  await expect(page.getByText('差旅报销已提交审批', { exact: true })).toHaveCount(0)
 })
