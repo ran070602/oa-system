@@ -8,6 +8,8 @@ public enum ErrorCode {
     APPLICATION_STATE_CHANGED(409, "申请状态已变化"),
     TASK_ALREADY_PROCESSED(409, "任务已处理"),
     LEAVE_TIME_OVERLAP(409, "该时段已有请假或出差申请"),
+    OVERTIME_TIME_OVERLAP(409, "该时段已有加班申请"),
+    STAFF_APPLICATION_EXISTS(409, "已有审批中或已同意的同类人事申请"),
     APPROVER_UNAVAILABLE(422, "无法确定审批人，请联系管理员"),
     APPLICANT_APPROVAL_UNSUPPORTED(422, "无法确定审批人，请联系管理员");
 
