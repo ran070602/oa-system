@@ -490,6 +490,12 @@ test('请假页：过去的时间在面板里就不可选（与出差口径一�
     await page.getByPlaceholder(placeholder).click()
     await page.waitForTimeout(400)
 
+    // ① 面板刚打开、还没选过日期（vc-picker 会传 null）：今天已过去的整点也必须禁用，
+    //    否则第一次打开面板时仍能点中并确定一个过去的时间。
+    const hourColumn = page.locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column').first()
+    const initialDisabledHours = await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count()
+    expect(initialDisabledHours, `${placeholder} 刚打开面板时今天已过去的整点应当被禁用（当前 ${nowHour} 点）`).toBe(nowHour)
+
     const pastCells = await page
       .locator('.ant-picker-dropdown:visible .ant-picker-cell[title]')
       .evaluateAll(
@@ -502,10 +508,9 @@ test('请假页：过去的时间在面板里就不可选（与出差口径一�
     expect(pastCells.length, `${placeholder} 的面板里应当有过去的日期`).toBeGreaterThan(0)
     expect(pastCells.filter((cell) => !cell.disabled), `${placeholder} 仍可选过去的日期：${JSON.stringify(pastCells)}`).toEqual([])
 
-    // 选「今天」后：今天已过去的整点必须全部禁用（与出差页共用同一套 disabledTime 规则）
+    // ② 选「今天」后：今天已过去的整点依然全部禁用（与出差页共用同一套 disabledTime 规则）
     await page.locator(`.ant-picker-dropdown:visible .ant-picker-cell[title="${today}"]`).click()
     await page.waitForTimeout(400)
-    const hourColumn = page.locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column').first()
     const disabledHours = await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count()
     expect(disabledHours, `${placeholder} 的今天已过去整点应当被禁用（当前 ${nowHour} 点）`).toBe(nowHour)
 

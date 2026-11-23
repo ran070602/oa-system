@@ -157,11 +157,15 @@ function onPickerChange(field: 'startValue' | 'endValue', value: string) {
  *
  * 以前只有提交校验会拦「今天内已过去的钟点」，选择器里仍能点出来并确定；
  * 现在开始与结束两个选择器共用这一份规则，点不出来也就不会白填一遍。
+ *
+ * `current === null`（面板刚打开、还没选过日期）按「今天」处理：
+ * 否则第一次打开面板时过去的整点根本禁不掉，用户仍能点中并确定。
  */
 function disabledTime(current: { format: (token: string) => string } | null) {
   const nonZero = () => Array.from({ length: 60 }, (_, i) => i).filter((v) => v !== 0)
   const wholeHourOnly = { disabledMinutes: nonZero, disabledSeconds: nonZero }
-  if (!current || current.format('YYYY-MM-DD') !== beijingToday.value) return wholeHourOnly
+  const day = current ? current.format('YYYY-MM-DD') : beijingToday.value
+  if (day !== beijingToday.value) return wholeHourOnly
   const nowHour = Number(beijingNowWallClock().slice(11, 13))
   const hours = Array.from({ length: 24 }, (_, i) => i)
   return { ...wholeHourOnly, disabledHours: () => hours.filter((hour) => hour < nowHour) }

@@ -98,13 +98,18 @@ function fieldError(field: LeaveFieldError): string {
  * 时间粒度是一小时：把分钟、秒里所有非 0 的选项都禁掉。
  * 只靠 `minuteStep` 不够 —— 它只影响可选步长，面板仍可能带着"当前分钟"作为初值。
  *
- * 并且**今天已过去的整点也直接禁掉**（与出差页同一套口径）：请假不允许补提过去时间，
+ * 并且**今天已过去的整点也直接禁掉**（与出差/加班页同一套口径）：请假不允许补提过去时间，
  * 以前只有在提交时才被本地校验拦下，现在面板里就点不出来。
+ *
+ * 注意 `current === null` 的情况：面板刚打开、还没选过任何日期时，vc-picker 传的就是 null，
+ * 此时按「今天」处理 —— 否则第一次打开面板时「今天已过去的整点」根本禁不掉，
+ * 用户仍然可以点中并确定一个过去的时间。
  */
 function disabledTime(current: { format: (token: string) => string } | null) {
   const nonZero = () => Array.from({ length: 60 }, (_, i) => i).filter((v) => v !== 0)
   const wholeHourOnly = { disabledMinutes: nonZero, disabledSeconds: nonZero }
-  if (!current || current.format('YYYY-MM-DD') !== beijingToday.value) return wholeHourOnly
+  const day = current ? current.format('YYYY-MM-DD') : beijingToday.value
+  if (day !== beijingToday.value) return wholeHourOnly
   const nowHour = Number(beijingNowWallClock().slice(11, 13))
   const hours = Array.from({ length: 24 }, (_, i) => i)
   return { ...wholeHourOnly, disabledHours: () => hours.filter((hour) => hour < nowHour) }
