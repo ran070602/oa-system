@@ -97,10 +97,17 @@ function fieldError(field: LeaveFieldError): string {
 /**
  * 时间粒度是一小时：把分钟、秒里所有非 0 的选项都禁掉。
  * 只靠 `minuteStep` 不够 —— 它只影响可选步长，面板仍可能带着"当前分钟"作为初值。
+ *
+ * 并且**今天已过去的整点也直接禁掉**（与出差页同一套口径）：请假不允许补提过去时间，
+ * 以前只有在提交时才被本地校验拦下，现在面板里就点不出来。
  */
-function disabledTime() {
+function disabledTime(current: { format: (token: string) => string } | null) {
   const nonZero = () => Array.from({ length: 60 }, (_, i) => i).filter((v) => v !== 0)
-  return { disabledMinutes: nonZero, disabledSeconds: nonZero }
+  const wholeHourOnly = { disabledMinutes: nonZero, disabledSeconds: nonZero }
+  if (!current || current.format('YYYY-MM-DD') !== beijingToday.value) return wholeHourOnly
+  const nowHour = Number(beijingNowWallClock().slice(11, 13))
+  const hours = Array.from({ length: 24 }, (_, i) => i)
+  return { ...wholeHourOnly, disabledHours: () => hours.filter((hour) => hour < nowHour) }
 }
 
 /** 控件值一律收敛到整点，保证「输入框显示的」就是「参与校验与提交的」 */

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+﻿import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 
 /**
@@ -193,7 +193,7 @@ test('出差页：结束时间与开始时间口径一致，过去的日期在�
 
     // 面板里凡是早于今天的日期单元格，都必须带禁用类（结束时间以前漏了 disabled-date）
     const pastCells = await page
-      .locator('.ant-picker-dropdown .ant-picker-cell[title]')
+      .locator('.ant-picker-dropdown:visible .ant-picker-cell[title]')
       .evaluateAll(
         (cells, todayStr) =>
           cells
@@ -204,6 +204,13 @@ test('出差页：结束时间与开始时间口径一致，过去的日期在�
 
     expect(pastCells.length, `${placeholder} 的面板里应当有过去的日期（含相邻月份溢出格）`).toBeGreaterThan(0)
     expect(pastCells.filter((cell) => !cell.disabled), `${placeholder} 仍可选过去的日期：${JSON.stringify(pastCells)}`).toEqual([])
+
+    // 选「今天」后：今天已过去的整点也必须禁用
+    await page.locator(`.ant-picker-dropdown:visible .ant-picker-cell[title="${today}"]`).click()
+    await page.waitForTimeout(400)
+    const hourColumn = page.locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column').first()
+    const disabledHours = await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count()
+    expect(disabledHours, `${placeholder} 的今天已过去整点应当被禁用（当前 ${bjNow.getUTCHours()} 点）`).toBe(bjNow.getUTCHours())
 
     await page.keyboard.press('Escape')
     await page.waitForTimeout(200)
