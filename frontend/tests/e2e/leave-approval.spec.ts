@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
+import { stubStaffApplicationsEmpty } from './support/staff-applications'
 
 /**
  * 请假审批第二批：详情 / 同意 / 驳回 / 撤回 / 已办 的界面准备测试。
@@ -140,6 +141,8 @@ test.beforeEach(async ({ page }) => {
       await page.route(EXPENSE_MINE_URL, (r) => r.fulfill(emptyTrip))
       await page.route(EXPENSE_DONE_URL, (r) => r.fulfill(emptyTrip))
       await page.route(EXPENSE_DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
+  // 人事三类（加班/转正/离职）也要兜住，否则每个页签都会多出三个失败来源
+  await stubStaffApplicationsEmpty(page)
 })
 
 test('我已审批：渲染真实已办行，且「我的办理」与「申请状态」分开显示', async ({ page }) => {

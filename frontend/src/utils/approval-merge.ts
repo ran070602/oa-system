@@ -26,17 +26,55 @@ import type {
   TripSummary,
 } from '../types/travel'
 import type { LeaveDetail, LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../types/leave'
+import type { StaffDetail, StaffDoneItem, StaffSummary } from '../types/staff-application'
+import { overtimeTypeLabel } from './staff-application'
+import { formatDuration, wireToDisplay } from './leave'
 
-/** 业务类型。取值与后端 `businessType` 一致 */
-export type ApprovalBusiness = 'leave' | 'business-trip' | 'travel-expense'
+/**
+ * 业务类型。取值与后端 `businessType` 一致。
+ *
+ * 人事三兄弟（加班 / 转正 / 离职）共用同一套后端契约
+ * （`/api/v1/staff-applications/{type}`，见 `docs/api/staff-applications-v1.md`），
+ * 但在这里仍是**三个独立来源**：它们的列表 / 待办 / 已办各自分页，
+ * 归并层需要按来源独立取数与独立失败。
+ */
+export type ApprovalBusiness =
+  | 'leave'
+  | 'business-trip'
+  | 'travel-expense'
+  | 'overtime'
+  | 'regularization'
+  | 'resignation'
 
 /** 声明顺序 = 并列时的先后顺序（不要随意调整，它决定翻页稳定性） */
-export const APPROVAL_BUSINESS_ORDER: readonly ApprovalBusiness[] = ['leave', 'business-trip', 'travel-expense']
+export const APPROVAL_BUSINESS_ORDER: readonly ApprovalBusiness[] = [
+  'leave',
+  'business-trip',
+  'travel-expense',
+  'overtime',
+  'regularization',
+  'resignation',
+]
 
 export const APPROVAL_BUSINESS_LABEL: Record<ApprovalBusiness, string> = {
   leave: '请假',
   'business-trip': '出差',
   'travel-expense': '差旅报销',
+  overtime: '加班',
+  regularization: '转正',
+  resignation: '离职',
+}
+
+/** 人事三类（路径值 = 后端 `{type}`）；**其余业务不在此列** */
+export const STAFF_APPROVAL_BUSINESSES: readonly ApprovalBusiness[] = [
+  'overtime',
+  'regularization',
+  'resignation',
+]
+
+/** 是否为人事类业务（加班/转正/离职）。调用方据此选 API 与错误分类器 */
+export function isStaffBusiness(business: ApprovalBusiness): boolean {
+  return STAFF_APPROVAL_BUSINESSES.includes(business)
 }
 
 /** 归一后的审批历史事件。三个业务的字段形状本来就一致，这里只把 `action` 放宽为 string */
@@ -63,6 +101,11 @@ export interface ApprovalDetail {
   currentTaskId: string | null
   /** 可执行动作，**只以服务端返回为准** */
   allowedActions: string[]
+  /**
+   * 仅详情里才有的长文本（例如转正的试用期工作小结、离职的交接说明）。
+   * 列表摘要不含这些字段，所以只能等详情到达后再展示。
+   */
+  sections?: Array<{ label: string; text: string }>
 }
 
 /**
@@ -238,9 +281,90 @@ export function normalizeExpenseDoneRow(
 }
 
 /* -------------------------------------------------------------------------- */
-/* 详情归一                                                                     */
+/* 人事三类（加班 / 转正 / 离职）归一                                             */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * 人事申请行。三类共用一套契约，差异只在字段：
+ * - 加班：带类型与起止时间，时长由服务端算（`durationHours`）；
+ * - 转正 / 离职：没有时段，只有生效日期 —— 把生效日期放进「类型」那一格，
+ *   并且**不填** `startTime` / `endTime` / `durationHours`（右栏按空值隐藏对应字段，
+ *   不显示「— 小时」这种不存在的量）。
+ * - 转正的工作小结、离职的交接说明都**不在列表摘要里**（契约第 86 行转正的 reason 为 null），
+ *   只能等详情，因此这里不臆造内容。
+ */
+export function normalizeStaffRow(row: StaffSummary, type: ApprovalBusiness): ApprovalRow {
+  const isOvertime = type === 'overtime'
+  return {
+    key: `${type}:${row.applicationId}:${row.taskId ?? ''}`,
+    business: type,
+    businessLabel: APPROVAL_BUSINESS_LABEL[type],
+    applicationId: row.applicationId,
+    taskId: row.taskId ?? null,
+    applicantName: row.applicantName,
+    departmentName: row.departmentName,
+    typeFieldLabel: isOvertime ? '加班类型' : '生效日期',
+    typeLabel: isOvertime ? overtimeTypeLabel(row.overtimeType) : (row.effectiveDate ?? '—'),
+    reasonLabel: type === 'overtime' ? '加班事由' : type === 'regularization' ? '试用期工作小结' : '离职原因',
+    reason: row.reason ?? '',
+    startTime: isOvertime ? (row.startTime ?? '') : '',
+    endTime: isOvertime ? (row.endTime ?? '') : '',
+    durationHours: isOvertime ? (row.durationHours ?? 0) : 0,
+    status: row.status,
+    submittedAt: row.submittedAt,
+    timeKey: row.submittedAt,
+    currentNode: row.currentNode ?? null,
+    extraFields: [],
+    allowedActions: [],
+  }
+}
+
+/** 人事已办行（嵌套结构，与出差/报销一致） */
+export function normalizeStaffDoneRow(row: StaffDoneItem, type: ApprovalBusiness): ApprovalRow {
+  const base = normalizeStaffRow({ ...row.application, taskId: row.taskId }, type)
+  return {
+    ...base,
+    key: `${type}:${row.application.applicationId}:${row.taskId}`,
+    action: row.action,
+    handledAt: row.handledAt,
+    timeKey: row.handledAt,
+  }
+}
+
+/**
+ * 审批弹窗的「对象」描述。曾经验在页面里按「开始 ~ 结束（时长）」拼，
+ * 但转正 / 离职没有时段，硬拼会得到「 ~ （0 小时）」这种读不通的字符串，
+ * 所以按业务给一句人话。
+ */
+export function approvalRowSubject(row: ApprovalRow): string {
+  const head = `${row.applicantName} · ${row.businessLabel}`
+  if (row.business === 'overtime') {
+    return `${head} · ${row.typeLabel} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
+  }
+  if (row.business === 'regularization' || row.business === 'resignation') {
+    return `${head} · 生效日期 ${row.typeLabel}`
+  }
+  return `${head} · ${row.typeLabel} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
+}
+
+/** 人事详情：字段名与请假/出差不同，这里归一成同一形状 */
+export function normalizeStaffDetail(detail: StaffDetail): ApprovalDetail {
+  const sections: Array<{ label: string; text: string }> = []
+  // 只有真正有内容的才成段展示，避免空白段占版面
+  if (detail.workSummary?.trim()) sections.push({ label: '试用期工作小结', text: detail.workSummary })
+  if (detail.handoverPlan?.trim()) sections.push({ label: '交接说明', text: detail.handoverPlan })
+  return {
+    history: (detail.history ?? []) as ApprovalHistoryItem[],
+    currentNode: detail.application?.currentNode ?? null,
+    currentTaskId: detail.currentTaskId ?? null,
+    allowedActions: detail.allowedActions ?? [],
+    sections,
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 详情归一                                                                     */
+/* -------------------------------------------------------------------------- */
 export function normalizeLeaveDetail(detail: LeaveDetail): ApprovalDetail {
   return {
     history: (detail.history ?? []) as ApprovalHistoryItem[],

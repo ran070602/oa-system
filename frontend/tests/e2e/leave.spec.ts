@@ -1,5 +1,6 @@
-﻿import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
+import { stubStaffApplicationsEmpty } from './support/staff-applications'
 
 /**
  * 请假审批 V1 前端交互测试。
@@ -128,6 +129,8 @@ test.beforeEach(async ({ page }) => {
       await page.route(EXPENSE_MINE_URL, (route) => route.fulfill(emptyTrip))
       await page.route(EXPENSE_DONE_URL, (route) => route.fulfill(emptyTrip))
       await page.route(EXPENSE_DETAIL_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+      // 人事三类（加班/转正/离职）同样要兜住：中心的六个来源现在是同时请求的
+      await stubStaffApplicationsEmpty(page)
 })
 
 test('表单校验：空表单提交被拦下，且不发任何请求', async ({ page }) => {
@@ -381,9 +384,11 @@ test('我的申请：接口未接通（404）时如实标识，不显示演示�
 
 test('我的申请：403 显示无权限', async ({ page }) => {
   await page.route(MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
-  // 合并三类业务后：三类都无权限才整页 403；只有一类无权限时是列表内提示
+  // 合并六类业务后（请假/出差/差旅报销 + 加班/转正/离职）：全部无权限才整页 403；
+  // 只有部分无权限时是列表内提示。这里必须把人事三类也设成 403，测的才是「整页无权限」。
   await page.route(TRIP_MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
   await page.route(EXPENSE_MINE_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
+  await page.route(/\/api\/v1\/staff-applications\/[^/]+\?/, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
   await loginAs(page, 'E003')
   await openApprovalTab(page, '我的申请')
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
+import { stubStaffApplicationsEmpty } from './support/staff-applications'
 
 /**
  * 审批中心「三业务合并单列表」浏览器测试。
@@ -119,6 +120,8 @@ test.beforeEach(async ({ page }) => {
   await page.route(EXPENSE_DONE, (r) => r.fulfill(ok(emptyPage)))
   await page.route(EXPENSE_MINE, (r) => r.fulfill(ok(emptyPage)))
   await page.route(EXPENSE_DETAIL, (r) => r.fulfill(fail(404, 'NOT_FOUND', '不存在')))
+  // 人事三类（加班/转正/离职）也要兜住：中心的六个来源里少一个替身就会打出真实后端
+  await stubStaffApplicationsEmpty(page)
 })
 
 /** 登录：认证后端由 `support/auth.ts` 在网络层扮演（前端已无运行时 Mock 模式） */

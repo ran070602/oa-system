@@ -66,6 +66,9 @@ const reason = computed(() => props.row?.reason ?? '')
 
 const history = computed(() => props.detail?.history ?? [])
 
+/** 只有详情才有的长文本分段（转正的工作小结、离职的交接说明） */
+const detailSections = computed(() => props.detail?.sections ?? [])
+
 const applicantInitial = computed(() => props.row?.applicantName?.slice(0, 1) || '—')
 
 /**
@@ -149,13 +152,19 @@ const footHint = computed(() => {
                  省下来的纵向空间留给下面的「审批流程」 -->
             <a-descriptions class="oa-detail__fields" :column="2" layout="horizontal" size="small" :colon="false">
               <a-descriptions-item :label="row.typeFieldLabel">{{ row.typeLabel }}</a-descriptions-item>
-              <a-descriptions-item label="时长">{{ formatDuration(row.durationHours) }}</a-descriptions-item>
+              <!--
+                时段与时长是请假/出差/报销/加班才有的量：转正与离职只有生效日期。
+                这里按**数据是否为空**隐藏，而不是按业务名分支 —— 归一化层对不适用的字段给空值。
+              -->
+              <a-descriptions-item v-if="row.durationHours > 0" label="时长">
+                {{ formatDuration(row.durationHours) }}
+              </a-descriptions-item>
               <!-- 该业务独有的字段（出差的出发/目的城市、报销的金额等）由归一化层给出 -->
               <a-descriptions-item v-for="field in row.extraFields" :key="field.label" :label="field.label">
                 {{ field.value }}
               </a-descriptions-item>
-              <a-descriptions-item label="开始时间">{{ wireToDisplay(row.startTime) }}</a-descriptions-item>
-              <a-descriptions-item label="结束时间">{{ wireToDisplay(row.endTime) }}</a-descriptions-item>
+              <a-descriptions-item v-if="row.startTime" label="开始时间">{{ wireToDisplay(row.startTime) }}</a-descriptions-item>
+              <a-descriptions-item v-if="row.endTime" label="结束时间">{{ wireToDisplay(row.endTime) }}</a-descriptions-item>
               <a-descriptions-item label="申请状态">
                 <a-tag v-if="statusMeta" :color="statusMeta.color">{{ statusMeta.label }}</a-tag>
               </a-descriptions-item>
@@ -172,8 +181,17 @@ const footHint = computed(() => {
               </a-descriptions-item>
             </a-descriptions>
 
-            <a-divider class="oa-detail__divider" orientation="left" :orientation-margin="0">{{ row.reasonLabel }}</a-divider>
-            <p class="oa-detail__reason">{{ reason || '未填写' }}</p>
+            <!-- 事由：列表摘要里没有时（如转正）整段不显示，等详情里的长文本分段给出来 -->
+            <template v-if="reason">
+              <a-divider class="oa-detail__divider" orientation="left" :orientation-margin="0">{{ row.reasonLabel }}</a-divider>
+              <p class="oa-detail__reason">{{ reason }}</p>
+            </template>
+
+            <!-- 只有详情才有的长文本（转正的工作小结、离职的交接说明） -->
+            <template v-for="section in detailSections" :key="section.label">
+              <a-divider class="oa-detail__divider" orientation="left" :orientation-margin="0">{{ section.label }}</a-divider>
+              <p class="oa-detail__reason">{{ section.text }}</p>
+            </template>
           </a-card>
 
           <!-- 审批流程：独立成卡，排在审批信息下方；卡片头右侧给进度摘要 -->

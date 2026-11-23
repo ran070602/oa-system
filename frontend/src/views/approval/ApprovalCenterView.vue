@@ -58,14 +58,28 @@ import type {
 } from '../../types/travel'
 import type { PageResult } from '../../types/api'
 import type { LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../../types/leave'
+import type { StaffApplicationType, StaffDoneItem, StaffSummary } from '../../types/staff-application'
+import {
+  completeStaffTask,
+  getMyStaffApplications,
+  getStaffApplicationDetail,
+  getStaffDoneTasks,
+  getStaffTodoTasks,
+  withdrawStaffApplication,
+} from '../../api/staff-application'
 import {
   APPROVAL_BUSINESS_LABEL,
   APPROVAL_BUSINESS_ORDER,
+  approvalRowSubject,
+  isStaffBusiness,
   normalizeExpenseDetail,
   normalizeExpenseDoneRow,
   normalizeExpenseRow,
   normalizeLeaveDetail,
   normalizeLeaveRow,
+  normalizeStaffDetail,
+  normalizeStaffDoneRow,
+  normalizeStaffRow,
   normalizeTripDetail,
   normalizeTripDoneRow,
   normalizeTripRow,
@@ -73,6 +87,7 @@ import {
 } from '../../utils/approval-merge'
 import type { ApprovalBusiness, ApprovalDetail, ApprovalRow } from '../../utils/approval-merge'
 import { approvalActionLabel, buildCompleteRequest, classifyLeaveError, formatDuration, leaveTypeLabel, wireToDisplay } from '../../utils/leave'
+import { classifyStaffError } from '../../utils/staff-application'
 import { tripTypeLabel } from '../../utils/travel'
 import type { ApprovalActionKind, LeaveErrorInfo } from '../../utils/leave'
 import { approvalWorkbenchLabels, oaPaginationDefaults } from '../../theme'
@@ -175,6 +190,24 @@ async function fetchSource(business: ApprovalBusiness, tab: TabKey, need: number
     }
     const r = await fetchSourceRows<LeaveSummary>((page, size) => getMyLeaveApplications({ page, size }), need)
     return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
+  }
+
+  /*
+   * 人事三类（加班 / 转正 / 离职）共用后端 `/staff-applications/{type}`：
+   * 这里按业务名直接当 `{type}` 用（两者的取值集合一致），不必再维护一张映射表。
+   */
+  if (isStaffBusiness(business)) {
+    const type = business as StaffApplicationType
+    if (tab === 'todo') {
+      const r = await fetchSourceRows<StaffSummary>((page, size) => getStaffTodoTasks(type, { page, size }), need)
+      return { records: r.records.map((row) => normalizeStaffRow(row, business)), total: r.total }
+    }
+    if (tab === 'done') {
+      const r = await fetchSourceRows<StaffDoneItem>((page, size) => getStaffDoneTasks(type, { page, size }), need)
+      return { records: r.records.map((row) => normalizeStaffDoneRow(row, business)), total: r.total }
+    }
+    const r = await fetchSourceRows<StaffSummary>((page, size) => getMyStaffApplications(type, { page, size }), need)
+    return { records: r.records.map((row) => normalizeStaffRow(row, business)), total: r.total }
   }
 
   if (business === 'business-trip') {
@@ -381,12 +414,13 @@ async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
   detailNotice.value = ''
   detailData.value = null
   try {
-    // 三类业务的详情接口与返回结构都不同，在这里按业务分派并归一到同一种形状
-    const data: ApprovalDetail =
-      row.business === 'leave'
-        ? normalizeLeaveDetail(await getLeaveDetail(row.applicationId))
-        : row.business === 'business-trip'
-          ? normalizeTripDetail(await getBusinessTripDetail(row.applicationId))
+    // 各业务的详情接口与返回结构都不同，在这里按业务分派并归一到同一种形状
+    const data: ApprovalDetail = row.business === 'leave'
+      ? normalizeLeaveDetail(await getLeaveDetail(row.applicationId))
+      : row.business === 'business-trip'
+        ? normalizeTripDetail(await getBusinessTripDetail(row.applicationId))
+        : isStaffBusiness(row.business)
+          ? normalizeStaffDetail(await getStaffApplicationDetail(row.business as StaffApplicationType, row.applicationId))
           : normalizeExpenseDetail(await getTravelExpenseDetail(row.applicationId))
     if (seq !== detailSeq) return
     detailData.value = data
@@ -437,12 +471,26 @@ const actionSubmitting = ref(false)
 const actionSubject = computed(() => {
   const row = detailRow.value
   if (!row) return ''
-  return `${row.applicantName} · ${row.businessLabel} · ${row.typeLabel} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
+  // 转正/离职没有时段，描述句交给归一化层按业务生成，页面不再自己拼「开始 ~ 结束（时长）」
+  return approvalRowSubject(row)
 })
 
 function startAction(kind: ApprovalActionKind) {
   actionKind.value = kind
   actionOpen.value = true
+}
+
+/**
+ * 动作失败时的分类器：人事三类有自己的错误码（时段重叠、同类申请已存在、
+ * 任务已办理、单据状态已变化），必须用它们自己的分类器，否则会落到请假的兜底文案上。
+ */
+function classifyActionError(row: Row, error: unknown): LeaveErrorInfo {
+  if (isStaffBusiness(row.business)) {
+    const info = classifyStaffError(error)
+    // 两者字段形状一致（scope/title/detail），这里只借用页面既有的类型
+    return { ...info, keepRequestId: false } as LeaveErrorInfo
+  }
+  return classifyLeaveError(error)
 }
 
 async function onActionSubmit(comment: string) {
@@ -455,16 +503,18 @@ async function onActionSubmit(comment: string) {
   }
   actionSubmitting.value = true
   try {
-    // 三类业务的办理端点不同，按业务分派；请求体口径一致（驳回必填、同意选填）
+    // 各业务的办理端点不同，按业务分派；请求体口径一致（驳回必填、同意选填）
     const body = buildCompleteRequest(actionKind.value, comment)
     if (row.business === 'leave') await completeApprovalTask(taskId, body)
     else if (row.business === 'business-trip') await completeBusinessTripTask(taskId, body)
-    else await completeTravelExpenseTask(taskId, body)
+    else if (isStaffBusiness(row.business)) {
+      await completeStaffTask(row.business as StaffApplicationType, taskId, body)
+    } else await completeTravelExpenseTask(taskId, body)
     actionOpen.value = false
     message.success(`${approvalActionLabel(actionKind.value)}已提交`)
     await refreshAll()
   } catch (error) {
-    const info = classifyLeaveError(error)
+    const info = classifyActionError(row, error)
     if (info.scope === 'unavailable') {
       message.warning('审批接口尚未接通，本次操作未提交')
     } else if (info.scope === 'permission') {
@@ -493,12 +543,14 @@ function onWithdraw() {
       try {
         if (row.business === 'leave') await withdrawLeaveApplication(row.applicationId)
         else if (row.business === 'business-trip') await withdrawBusinessTrip(row.applicationId)
-        else await withdrawTravelExpense(row.applicationId)
+        else if (isStaffBusiness(row.business)) {
+          await withdrawStaffApplication(row.business as StaffApplicationType, row.applicationId)
+        } else await withdrawTravelExpense(row.applicationId)
         message.success('申请已撤回')
         // 撤回成功后同样要重读**列表与详情**：右栏的流程节点与 allowedActions 都已过期
         await refreshAll()
       } catch (error) {
-        const info = classifyLeaveError(error)
+        const info = classifyActionError(row, error)
         if (info.scope === 'unavailable') message.warning('撤回接口尚未接通，本次操作未提交')
         else message.error(`${info.title}：${info.detail}`)
         // 无论成功与否都重新读取，避免界面停留在过期状态
@@ -538,7 +590,7 @@ function onWithdraw() {
         v-if="apiUnavailable"
         status="warning"
         title="接口尚未接通"
-        sub-title="请假、出差与差旅报销的查询接口都没有返回数据，本页暂时没有可展示的真实内容。"
+        sub-title="请假、出差、差旅报销与人事（加班/转正/离职）的查询接口都没有返回数据，本页暂时没有可展示的真实内容。"
       >
         <template #extra><a-button type="primary" @click="load">重试</a-button></template>
       </a-result>

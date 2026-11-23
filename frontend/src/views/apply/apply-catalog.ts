@@ -16,6 +16,9 @@ import {
  * 避免两处各写一套中文名 / type 映射而对不上。
  *
  * 未接入的业务保持开发中标记；差旅报销当前仅提供草稿和附件，不提供审批。
+ * 加班、转正、离职已接入 `/api/v1/staff-applications/{type}`（契约
+ * `docs/api/staff-applications-v1.md`）的表单与预计审批路径，因此同样标为已接入；
+ * 费用报销尚未接入，仍显示开发中。
  */
 
 /** 申请类型的英文短横线命名，直接用于路由 `/apply/:type` */
@@ -103,14 +106,30 @@ export const applyGroups: ApplyGroup[] = [
         // 请假是 V1 第一个接入真实接口的类型（表单 + 我的申请 + 待我处理）
         available: true,
       },
-      { type: 'overtime', name: '加班', description: '加班申请与审批', icon: ClockCircleOutlined },
+      {
+        type: 'overtime',
+        name: '加班',
+        description: '加班申请与审批',
+        icon: ClockCircleOutlined,
+        // 已接通 `/api/v1/staff-applications/overtime` 的提交与预计路径，走独立页面
+        available: true,
+      },
       {
         type: 'regularization',
         name: '转正',
         description: '试用期转正申请',
         icon: CheckCircleOutlined,
+        // 已接通 `/api/v1/staff-applications/regularization` 的提交与预计路径，走独立页面
+        available: true,
       },
-      { type: 'resignation', name: '离职', description: '离职申请与办理', icon: LogoutOutlined },
+      {
+        type: 'resignation',
+        name: '离职',
+        description: '离职申请与办理',
+        icon: LogoutOutlined,
+        // 已接通 `/api/v1/staff-applications/resignation` 的提交与预计路径，走独立页面
+        available: true,
+      },
     ],
   },
 ]
