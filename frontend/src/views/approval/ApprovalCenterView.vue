@@ -248,14 +248,14 @@ async function load() {
     // 归并需要每类各取「当前页之前的全部 + 本页」
     const need = current * pageSize
 
-    // 三类业务各自独立请求：一类失败不影响其余两类继续展示
+    // 六类业务各自独立请求：一类失败不影响其余来源继续展示
     const settled = await Promise.all(
       APPROVAL_BUSINESS_ORDER.map(async (business) => {
         try {
           const result = await fetchSource(business, activeTabKey.value, need)
           return { business, rows: result.records, total: result.total, error: null as LeaveErrorInfo | null }
         } catch (error) {
-          return { business, rows: [] as Row[], total: 0, error: classifyLeaveError(error) as LeaveErrorInfo | null }
+          return { business, rows: [] as Row[], total: 0, error: classifyBusinessError(business, error) }
         }
       }),
     )
@@ -263,7 +263,7 @@ async function load() {
 
     const succeeded = settled.filter((item) => !item.error)
     if (!succeeded.length) {
-      // 三类全部失败：按第一个失败的口径给整页状态，而不是显示一个空列表
+      // 全部来源都失败：按第一个失败的口径给整页状态，而不是显示一个空列表
       const first = settled[0].error
       rows.value = []
       pagination.total = 0
@@ -426,7 +426,7 @@ async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
     detailData.value = data
   } catch (error) {
     if (seq !== detailSeq) return
-    const info = classifyLeaveError(error)
+    const info = classifyBusinessError(row.business, error)
     // 接口未实现（404）时如实说明，并退回展示列表已有字段 —— 不伪造历史与可执行动作
     detailNotice.value =
       info.scope === 'unavailable'
@@ -481,16 +481,23 @@ function startAction(kind: ApprovalActionKind) {
 }
 
 /**
- * 动作失败时的分类器：人事三类有自己的错误码（时段重叠、同类申请已存在、
+ * 动作/来源失败时的分类器：人事三类有自己的错误码（时段重叠、同类申请已存在、
  * 任务已办理、单据状态已变化），必须用它们自己的分类器，否则会落到请假的兜底文案上。
+ *
+ * 两个分类器的 `scope` 联合不完全相同（人事多了 `network`），这里**显式映射**而不是用 `as` 压掉：
+ * 网络失败对页面而言等同于服务端异常，交给统一的 error 分支处理。
  */
-function classifyActionError(row: Row, error: unknown): LeaveErrorInfo {
-  if (isStaffBusiness(row.business)) {
-    const info = classifyStaffError(error)
-    // 两者字段形状一致（scope/title/detail），这里只借用页面既有的类型
-    return { ...info, keepRequestId: false } as LeaveErrorInfo
+function classifyBusinessError(business: ApprovalBusiness, error: unknown): LeaveErrorInfo {
+  if (!isStaffBusiness(business)) return classifyLeaveError(error)
+  const info = classifyStaffError(error)
+  const scope: LeaveErrorInfo['scope'] = info.scope === 'network' ? 'server' : info.scope
+  return {
+    scope,
+    title: info.title,
+    detail: info.detail,
+    // 两个分类器的字段键不同，这里不把人事的字段级原因混进请假类型里
+    keepRequestId: false,
   }
-  return classifyLeaveError(error)
 }
 
 async function onActionSubmit(comment: string) {
@@ -514,7 +521,7 @@ async function onActionSubmit(comment: string) {
     message.success(`${approvalActionLabel(actionKind.value)}已提交`)
     await refreshAll()
   } catch (error) {
-    const info = classifyActionError(row, error)
+    const info = classifyBusinessError(row.business, error)
     if (info.scope === 'unavailable') {
       message.warning('审批接口尚未接通，本次操作未提交')
     } else if (info.scope === 'permission') {
@@ -550,7 +557,7 @@ function onWithdraw() {
         // 撤回成功后同样要重读**列表与详情**：右栏的流程节点与 allowedActions 都已过期
         await refreshAll()
       } catch (error) {
-        const info = classifyActionError(row, error)
+        const info = classifyBusinessError(row.business, error)
         if (info.scope === 'unavailable') message.warning('撤回接口尚未接通，本次操作未提交')
         else message.error(`${info.title}：${info.detail}`)
         // 无论成功与否都重新读取，避免界面停留在过期状态

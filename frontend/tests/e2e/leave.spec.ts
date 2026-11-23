@@ -500,6 +500,11 @@ test('请假页：过去的时间在面板里就不可选（与出差口径一�
     const hourColumn = page.locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column').first()
     const initialDisabledHours = await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count()
     expect(initialDisabledHours, `${placeholder} 刚打开面板时今天已过去的整点应当被禁用（当前 ${nowHour} 点）`).toBe(nowHour)
+    // 反向断言：可选整点数必须是 24 - 当前小时 —— 这样在 00:xx（禁用 0 个）时断言一样有牙齿
+    expect(
+      await hourColumn.locator('li:not(.ant-picker-time-panel-cell-disabled)').count(),
+      `${placeholder} 可选的整点数必须正好是今天还没到的钟点`,
+    ).toBe(24 - nowHour)
 
     const pastCells = await page
       .locator('.ant-picker-dropdown:visible .ant-picker-cell[title]')

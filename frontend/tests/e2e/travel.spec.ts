@@ -195,6 +195,11 @@ test('出差页：结束时间与开始时间口径一致，过去的日期在�
     const hourColumn = page.locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column').first()
     const initialDisabledHours = await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count()
     expect(initialDisabledHours, `${placeholder} 刚打开面板时今天已过去的整点应当被禁用（当前 ${bjNow.getUTCHours()} 点）`).toBe(bjNow.getUTCHours())
+    // 反向断言：可选整点数必须是 24 - 当前小时 —— 00:xx（禁用 0 个）时断言一样有牙齿
+    expect(
+      await hourColumn.locator('li:not(.ant-picker-time-panel-cell-disabled)').count(),
+      `${placeholder} 可选的整点数必须正好是今天还没到的钟点`,
+    ).toBe(24 - bjNow.getUTCHours())
 
     // 面板里凡是早于今天的日期单元格，都必须带禁用类（结束时间以前漏了 disabled-date）
     const pastCells = await page

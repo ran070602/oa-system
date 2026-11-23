@@ -162,14 +162,6 @@ function currentIssues() {
   })
 }
 
-function fieldError(field: StaffFieldError): string {
-  return fieldErrors.value[field] ?? currentIssues().errors[field] ?? ''
-}
-
-function showFieldError(field: StaffFieldError, text: string) {
-  fieldErrors.value = { ...fieldErrors.value, [field]: text }
-}
-
 /** 用户改动某个字段后清掉它上面的旧原因，避免误导 */
 function clearFieldError(field: StaffFieldError) {
   if (!fieldErrors.value[field]) return
@@ -228,6 +220,8 @@ const PREVIEW_NOTE =
   '由服务端按当前组织与申请信息实时解析，不是提交结果；实际审批人与节点以提交后的服务端分配为准。'
 
 let previewTimer: ReturnType<typeof setTimeout> | null = null
+/** 预览请求序号：只有最后一次发出的请求结果可以写回面板 */
+let previewSeq = 0
 
 function resetPreview() {
   previewState.value = 'idle'
@@ -248,12 +242,18 @@ function previewNodes(): StaffPreviewNode[] {
 const serverDurationHours = computed(() => previewResult.value?.durationHours ?? null)
 
 async function loadPreview() {
-  if (previewState.value === 'loading') return
   const overtimeType = draft.overtimeType
   if (!overtimeType || !startWall.value || !endWall.value || endWall.value <= startWall.value) {
+    previewSeq += 1
     resetPreview()
     return
   }
+  /*
+   * 序号守卫：请求在飞时用户又改了类型/时间，防抖会再发一次。
+   * 不能在这里「loading 就 return」——那样后一次请求不会发出，先回来的旧参数结果会写进面板，
+   * 于是「预计审批路径」显示的是上一组时间的结果。
+   */
+  const current = ++previewSeq
   previewState.value = 'loading'
   previewError.value = null
   try {
@@ -270,9 +270,11 @@ async function loadPreview() {
         ensureRequestId(),
       ),
     )
+    if (current !== previewSeq) return
     previewResult.value = result
     showPreview()
   } catch (error) {
+    if (current !== previewSeq) return
     const info = classifyStaffError(error)
     if (info.scope === 'unavailable') apiUnavailable.value = true
     if (info.scope === 'permission') permissionDenied.value = true

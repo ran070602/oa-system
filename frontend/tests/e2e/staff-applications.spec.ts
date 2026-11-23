@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+﻿import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 import { stubStaffApplicationsEmpty } from './support/staff-applications'
 
@@ -113,6 +113,11 @@ test('加班页：过去的时间在面板里就不可选（与请假/出差同�
       await hourColumn.locator('li.ant-picker-time-panel-cell-disabled').count(),
       `${placeholder} 刚打开面板时今天已过去的整点应当被禁用（当前 ${nowHour} 点）`,
     ).toBe(nowHour)
+    // 反向断言：可选整点数必须是 24 - 当前小时 —— 00:xx（禁用 0 个）时断言一样有牙齿
+    expect(
+      await hourColumn.locator('li:not(.ant-picker-time-panel-cell-disabled)').count(),
+      `${placeholder} 可选的整点数必须正好是今天还没到的钟点`,
+    ).toBe(24 - nowHour)
 
     // ② 早于今天的日期单元格全部禁用
     const pastCells = await page
@@ -430,6 +435,9 @@ test('审批中心：转正详情展示工作小结，且不显示时段与时�
   // 转正没有时段与时长，右栏不能出现这些不存在的字段
   await expect(detail.getByText('开始时间')).toHaveCount(0)
   await expect(detail.getByText('结束时间')).toHaveCount(0)
+  await expect(detail.getByText('时长')).toHaveCount(0)
+  // 事由为空时整段不渲染：不能再显示「未填写」占位
+  await expect(detail.getByText('未填写')).toHaveCount(0)
 })
 
 test('审批中心：人事申请可撤回，走 /staff-applications/{type}/{id}/withdraw', async ({ page }) => {
