@@ -215,13 +215,9 @@ function removeFile(index: number) {
       <a-result
         status="success"
         title="差旅报销已提交审批"
-        sub-title="已进入审批流程，审批人由服务端按当前组织解析，可在「审批中心 · 我的申请」查看进度。"
+        :sub-title="`申请编号：${receipt.applicationId}`"
       >
         <template #extra>
-          <a-descriptions bordered :column="1" size="small" class="oa-expense__receipt">
-            <a-descriptions-item label="申请编号">{{ receipt.applicationId }}</a-descriptions-item>
-            <a-descriptions-item label="提交时间">{{ receipt.submittedAt }}</a-descriptions-item>
-          </a-descriptions>
           <a-space>
             <a-button type="primary" @click="restart">再报一笔</a-button>
             <a-button @click="router.push('/approvals/mine')">查看我的申请</a-button>
@@ -433,8 +429,5 @@ function removeFile(index: number) {
 .oa-expense__attach-list {
   border: 1px solid var(--oa-border-light);
   border-radius: var(--oa-radius);
-}
-.oa-expense__receipt {
-  margin-bottom: var(--oa-space);
 }
 </style>

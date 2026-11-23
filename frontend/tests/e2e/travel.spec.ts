@@ -154,8 +154,10 @@ test('出差页：城市选「其他」时允许手工输入城市名', async ({
 
 /* ========================== 需求 2：审批人口径 ========================== */
 
-test('出差页：结果页不硬编码审批层级，只说审批人由服务端解析', async ({ page }) => {
-  await page.route(TRIP_SUBMIT_URL, (r) => r.fulfill(ok({ applicationId: '79', submittedAt: '2026-11-16T12:00:00+08:00' })))
+test('出差页：回执与请假一致，只显示标题与申请编号', async ({ page }) => {
+  await page.route(TRIP_SUBMIT_URL, (r) =>
+    r.fulfill(ok({ applicationId: '79', submittedAt: '2026-11-16T12:30:00.123+08:00' })))
+
   await login(page)
   await openApply(page, '出差')
   await page.getByText('客户拜访', { exact: true }).click()
@@ -163,13 +165,49 @@ test('出差页：结果页不硬编码审批层级，只说审批人由服务�
   await pickCity(page, '目的城市', '杭州')
   await fillPicker(page, '选择开始时间（整点）', `${day(22)} 09:00`)
   await fillPicker(page, '选择结束时间（整点）', `${day(23)} 18:00`)
-  await page.getByPlaceholder('请说明出差目的与安排').fill('审批人口径')
+  await page.getByPlaceholder('请说明出差目的与安排').fill('回执口径')
   await page.waitForTimeout(500)
   await page.getByRole('button', { name: /提交申请|提交中/ }).click()
 
+  // 与请假回执同一形态：标题 + 「申请编号：N」
   await expect(page.getByText('出差申请已提交', { exact: true })).toBeVisible()
-  // 2026-11 起审批链由后端按路径规则解析（出差：直属负责人 → 总部），页面不得写死层级或口径
-  await expect(page.getByText(/审批人由服务端按当前组织解析/)).toBeVisible()
+  await expect(page.getByText('申请编号：79', { exact: true })).toBeVisible()
+  // 不再把服务端的原始时间戳（带毫秒与时区偏移）摆给用户，也不再单列「提交时间」一行
+  await expect(page.getByText('提交时间')).toHaveCount(0)
+  await expect(page.getByText(/2026-11-16T12:30:00/)).toHaveCount(0)
+})
+
+/* ========================== 需求 3：出差时间选择 ========================== */
+
+test('出差页：结束时间与开始时间口径一致，过去的日期在面板里不可选', async ({ page }) => {
+  await login(page)
+  await openApply(page, '出差')
+
+  // 北京时间「今天」，避开本机时区差异
+  const bjNow = new Date(Date.now() + 8 * 3600_000)
+  const today = `${bjNow.getUTCFullYear()}-${pad(bjNow.getUTCMonth() + 1)}-${pad(bjNow.getUTCDate())}`
+
+  for (const placeholder of ['选择开始时间（整点）', '选择结束时间（整点）']) {
+    await page.getByPlaceholder(placeholder).click()
+    await page.waitForTimeout(400)
+
+    // 面板里凡是早于今天的日期单元格，都必须带禁用类（结束时间以前漏了 disabled-date）
+    const pastCells = await page
+      .locator('.ant-picker-dropdown .ant-picker-cell[title]')
+      .evaluateAll(
+        (cells, todayStr) =>
+          cells
+            .filter((cell) => (cell.getAttribute('title') ?? '') < todayStr)
+            .map((cell) => ({ date: cell.getAttribute('title'), disabled: cell.className.includes('ant-picker-cell-disabled') })),
+        today,
+      )
+
+    expect(pastCells.length, `${placeholder} 的面板里应当有过去的日期（含相邻月份溢出格）`).toBeGreaterThan(0)
+    expect(pastCells.filter((cell) => !cell.disabled), `${placeholder} 仍可选过去的日期：${JSON.stringify(pastCells)}`).toEqual([])
+
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+  }
 })
 
 /* ============================ 出差：契约与错误 ============================ */

@@ -152,14 +152,24 @@ function onPickerChange(field: 'startValue' | 'endValue', value: string) {
 }
 
 /** 只允许选整点：把非 0 的分钟和秒全部禁掉 */
-function disabledTime() {
+/**
+ * 时间部分：只允许整点（分钟/秒必须为 0）；**今天已过去的钟点也直接禁掉**。
+ *
+ * 以前只有提交校验会拦「今天内已过去的钟点」，选择器里仍能点出来并确定；
+ * 现在开始与结束两个选择器共用这一份规则，点不出来也就不会白填一遍。
+ */
+function disabledTime(current: { format: (token: string) => string } | null) {
   const nonZero = () => Array.from({ length: 60 }, (_, i) => i).filter((v) => v !== 0)
-  return { disabledMinutes: nonZero, disabledSeconds: nonZero }
+  const wholeHourOnly = { disabledMinutes: nonZero, disabledSeconds: nonZero }
+  if (!current || current.format('YYYY-MM-DD') !== beijingToday.value) return wholeHourOnly
+  const nowHour = Number(beijingNowWallClock().slice(11, 13))
+  const hours = Array.from({ length: 24 }, (_, i) => i)
+  return { ...wholeHourOnly, disabledHours: () => hours.filter((hour) => hour < nowHour) }
 }
 
 const beijingToday = computed(() => beijingNowWallClock().slice(0, 10))
 
-/** 出差开始时间不能早于今天（后端还会精确到小时判断，这里只做粗筛） */
+/** 出差开始/结束时间都不能早于今天（后端还会精确到小时判断，这里只做粗筛） */
 function disabledDate(current: { format: (token: string) => string }): boolean {
   if (!current) return false
   return current.format('YYYY-MM-DD') < beijingToday.value
@@ -311,13 +321,9 @@ function resetForAnother() {
       <a-result
         status="success"
         title="出差申请已提交"
-        sub-title="已进入审批流程，审批人由服务端按当前组织解析，可在「审批中心 · 我的申请」查看进度。"
+        :sub-title="`申请编号：${receipt.applicationId}`"
       >
         <template #extra>
-          <a-descriptions bordered :column="1" size="small" class="oa-trip__receipt">
-            <a-descriptions-item label="申请编号">{{ receipt.applicationId }}</a-descriptions-item>
-            <a-descriptions-item label="提交时间">{{ receipt.submittedAt }}</a-descriptions-item>
-          </a-descriptions>
           <a-space>
             <a-button type="primary" @click="resetForAnother">再填一笔</a-button>
             <a-button @click="router.push('/approvals/mine')">查看我的申请</a-button>
@@ -443,6 +449,7 @@ function resetForAnother() {
                 :show-time="{ format: 'HH:mm', minuteStep: 60 }"
                 format="YYYY-MM-DD HH:mm"
                 value-format="YYYY-MM-DD HH:mm:ss"
+                :disabled-date="disabledDate"
                 :disabled-time="disabledTime"
                 placeholder="选择结束时间（整点）"
                 @change="onPickerChange('endValue', $event)"
@@ -550,8 +557,5 @@ function resetForAnother() {
   text-align: right;
   font-size: var(--oa-font-small);
   color: var(--oa-text-secondary);
-}
-.oa-trip__receipt {
-  margin-bottom: var(--oa-space);
 }
 </style>
