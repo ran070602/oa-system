@@ -85,6 +85,24 @@ test('即时通讯：从侧栏进入，会话列表与未读角标都来自接�
   // 未读角标只放侧栏（顶栏铃铛留给通知中心）
   await expect(page.locator('.oa-sider__item-badge').first()).toHaveText('2')
 
+  /*
+   * 角标样式回归：用户明确要求「淡一点、离字远一点」。
+   * - 背景必须是主题里的柔和红（`--oa-semantic-error` = #c8443c），不是 antd 默认的亮红 #ff4d4f；
+   * - 与条目文字的间距不能回到贴着字的 4px。
+   */
+  const badgeStyle = await page.locator('.oa-sider__item-badge .ant-badge-count').first().evaluate((el) => {
+    const wrap = el.closest('.oa-sider__item-badge') as HTMLElement
+    const label = wrap.parentElement?.querySelector('.oa-sider__item-label') as HTMLElement | null
+    return {
+      background: getComputedStyle(el).backgroundColor,
+      boxShadow: getComputedStyle(el).boxShadow,
+      gap: label ? Math.round(wrap.getBoundingClientRect().left - label.getBoundingClientRect().right) : -1,
+    }
+  })
+  expect(badgeStyle.background).toBe('rgb(200, 68, 60)')
+  expect(badgeStyle.boxShadow).toBe('none')
+  expect(badgeStyle.gap).toBeGreaterThanOrEqual(8)
+
   await openImBySidebar(page)
   await expect(page.getByText('技术部负责人').first()).toBeVisible()
   await expect(page.getByText('出差申请已经批了').first()).toBeVisible()

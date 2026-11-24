@@ -200,12 +200,11 @@ function leaveTodoRow() {
   }
 }
 
-test('工作台：待办事项来自真实接口（不是写死的演示数据），角标显示真实条数', async ({ page }) => {
+test('工作台：待办事项来自真实接口（不是写死的演示数据）', async ({ page }) => {
   /*
    * 待办 = 七个来源「待我审批」归并后的前 5 条。这里只让**请假**来源返回一条真数据，
-   * 其余来源走 beforeEach 兜底的空响应：
-   * - 卡片必须渲染这条请假（证明数据来自接口，而不是页面里写死的文案）；
-   * - 「共 N 项待处理」与快捷入口角标都必须等于接口返回的 total。
+   * 其余来源走 beforeEach 兜底的空响应：卡片必须渲染这条请假（证明数据来自接口，
+   * 而不是页面里写死的文案），「共 N 项待处理」等于接口返回的 total。
    */
   await page.route(/\/api\/v1\/approval-tasks(\?|$)/, (r) =>
     r.fulfill(ok({ page: 1, size: 20, total: 1, records: [leaveTodoRow()] })))
@@ -213,8 +212,9 @@ test('工作台：待办事项来自真实接口（不是写死的演示数据�
   await login(page)
   await expect(page.getByText('接口返回的真实事由')).toBeVisible()
   await expect(blockTitle(page, '待办事项')).toContainText('共 1 项待处理')
-  // 角标数字来自真实 total，不是假数字
-  await expect(shortcuts(page).locator('.oa-shortcut__badge').first()).toContainText('1')
+  // 四个快捷入口**不做角标提示**（用户要求），即使有待办也不出现红点
+  await expect(shortcuts(page).locator('.ant-badge')).toHaveCount(0)
+  await expect(shortcuts(page).locator('.oa-shortcut__badge')).toHaveCount(0)
 })
 
 test('工作台：待办为空时显示空态，且快捷入口不渲染角标', async ({ page }) => {

@@ -349,8 +349,17 @@ async function logout() {
 /* 条目：标题占满可用宽度，右侧留给「待开放」小标 */
 .oa-sider__item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* 即时通讯未读角标：贴着条目右端，不参与文字省略 */
-.oa-sider__item-badge { flex: none; margin-left: var(--oa-space-xs); line-height: 1; }
+/*
+ * 即时通讯未读角标：与条目文字拉开一点距离（xs 贴着字太近），
+ * 并用主题里的柔和红替代 antd 默认的 #ff4d4f —— 那个亮红在深色侧栏上太扎眼。
+ * 颜色只来自 `src/theme`（`--oa-semantic-error`），不在这里写死色值。
+ */
+.oa-sider__item-badge { flex: none; margin-left: var(--oa-space-sm); line-height: 1; }
+
+.oa-sider__item-badge :deep(.ant-badge-count) {
+  background: var(--oa-semantic-error);
+  box-shadow: none;
+}
 
 /* 未开发入口：整条压暗，避免看起来和可用入口一样；小标用弱边框弱文字，不用告警色 */
 .oa-sider__item--soon { color: var(--oa-sider-group-title); }

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * 工作台（一级页面，路由 `/dashboard`，仅登录用户可见）。
  *
@@ -189,16 +189,13 @@ interface ShortcutItem {
    * 「我的任务」与「写日报」已随任务协同上线（分别指向协作任务与工作日报）。
    */
   target?: string
-  /** 角标数字（真实待办条数）；0 或缺省不渲染角标 */
-  badgeCount?: number
 }
 
 /**
- * 快捷入口。改 computed 是因为「审批中心」的角标要显示**真实的**待办条数：
- * 数字来自 `loadTodos()` 的七来源归并结果（`todoTotal`），取数失败或部分失败时为 0，
- * 不会拿演示数字充当真实待办数。
+ * 快捷入口。**不带角标**（用户明确要求：四张小卡片不要红点提示）——
+ * 真实待办条数只在「待办事项」卡片标题里显示（`todoTotal`）。
  */
-const shortcutItems = computed<ShortcutItem[]>(() => [
+const shortcutItems: ShortcutItem[] = [
   {
     key: 'tasks',
     name: '我的任务',
@@ -214,7 +211,6 @@ const shortcutItems = computed<ShortcutItem[]>(() => [
     icon: AuditOutlined,
     tone: 'brand',
     target: '/approvals/todo',
-    badgeCount: todosError.value ? 0 : todoTotal.value,
   },
   {
     key: 'daily',
@@ -232,7 +228,7 @@ const shortcutItems = computed<ShortcutItem[]>(() => [
     tone: 'warning',
     target: '/profile',
   },
-])
+]
 
 /**
  * 快捷入口点击：本项目四个入口都已接通（都有 `target`），
@@ -287,7 +283,6 @@ function goNotifications() {
             :icon="item.icon"
             :tone="item.tone"
             :soon="!item.target"
-            :badge-count="item.badgeCount ?? 0"
             @select="onShortcutSelect(item)"
           />
         </section>
