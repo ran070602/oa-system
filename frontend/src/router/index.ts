@@ -36,6 +36,9 @@ export function createAppRouter(pinia: Pinia) {
           { path: 'apply/overtime', name: 'apply-overtime', component: () => import('../views/apply/OvertimeApplyView.vue'), meta: { title: '加班申请', requiresAuth: true } },
           { path: 'apply/regularization', name: 'apply-regularization', component: () => import('../views/apply/RegularizationApplyView.vue'), meta: { title: '转正申请', requiresAuth: true } },
           { path: 'apply/resignation', name: 'apply-resignation', component: () => import('../views/apply/ResignationApplyView.vue'), meta: { title: '离职申请', requiresAuth: true } },
+          // 费用报销已接通 `/api/v1/expense-applications` 的提交与预计路径（与差旅报销是两个端点），同样走独立页面。
+          // 静态段声明在 `apply/:type` 之前，语义更清楚（vue-router 也会优先匹配静态段）。
+          { path: 'apply/expense', name: 'apply-expense', component: () => import('../views/apply/ExpenseApplyView.vue'), meta: { title: '费用报销申请', requiresAuth: true } },
           { path: 'apply/:type', name: 'apply-type', component: () => import('../views/apply/ApplyStubView.vue'), meta: { title: '发起申请', requiresAuth: true } },
           { path: 'contacts', name: 'contacts', component: () => import('../views/contacts/ContactsView.vue'), meta: { title: '组织通讯录', requiresAuth: true } },
           // 任务协同：组根路径重定向到默认子模块，这样四个子路由都能命中侧栏选中态

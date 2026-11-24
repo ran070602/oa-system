@@ -18,7 +18,9 @@ import {
  * 未接入的业务保持开发中标记；差旅报销当前仅提供草稿和附件，不提供审批。
  * 加班、转正、离职已接入 `/api/v1/staff-applications/{type}`（契约
  * `docs/api/staff-applications-v1.md`）的表单与预计审批路径，因此同样标为已接入；
- * 费用报销尚未接入，仍显示开发中。
+ * 费用报销已接入 `/api/v1/expense-applications`（契约
+ * `docs/api/approval-operations-implementation.md` 的「## 费用报销」）的提交与预计路径，
+ * 同样标为已接入（注意它与差旅报销是两个端点）。
  */
 
 /** 申请类型的英文短横线命名，直接用于路由 `/apply/:type` */
@@ -91,6 +93,8 @@ export const applyGroups: ApplyGroup[] = [
         name: '费用报销',
         description: '日常费用报销申请',
         icon: MoneyCollectOutlined,
+        // 已接通 `/api/v1/expense-applications` 的提交与预计路径，走独立页面
+        available: true,
       },
     ],
   },
