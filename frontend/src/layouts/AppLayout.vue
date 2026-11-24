@@ -72,6 +72,16 @@ function badgeCountOf(item: NavigationItem): number {
   return 0
 }
 
+/**
+ * 未读指示器只画一个**小圆点**（用户要求：不带数字、靠右）。
+ * 数字不消失，改挂在 `title` 与 `aria-label` 上：鼠标悬停能看到具体条数，
+ * 读屏也能读到 —— 视觉做减法，信息不丢。
+ */
+function unreadDotLabel(item: NavigationItem): string {
+  const count = badgeCountOf(item)
+  return `${item.label}有 ${count} 条未读`
+}
+
 function goNotifications() {
   void router.push('/notifications')
 }
@@ -191,19 +201,20 @@ async function logout() {
               <a-menu-item
                 v-else
                 :key="item.soon ? `soon:${item.label}` : item.path"
-                :class="{ 'oa-sider__item--soon': item.soon }"
+                :class="['oa-sider__item', { 'oa-sider__item--soon': item.soon }]"
               >
                 <template #icon><component :is="item.icon" /></template>
                 <span class="oa-sider__item-label">{{ item.label }}</span>
                 <!--
-                  未读角标只放侧栏（用户决定）：顶栏那个铃铛留给后续的通知中心。
-                  数量来自 IM store（GET /unread），由常驻 WebSocket 的 CHANGED 提示驱动刷新。
+                  未读指示器只画小圆点（用户决定：不带数字、靠右）。数量由 IM / 通知 store 提供，
+                  常驻 WebSocket 的 CHANGED 提示驱动刷新；条数挂在 title 与 aria-label 上。
                 -->
-                <a-badge
+                <span
                   v-if="!collapsed && badgeCountOf(item) > 0"
-                  class="oa-sider__item-badge"
-                  :count="badgeCountOf(item)"
-                  :overflow-count="99"
+                  class="oa-sider__item-dot"
+                  role="img"
+                  :title="unreadDotLabel(item)"
+                  :aria-label="unreadDotLabel(item)"
                 />
                 <!-- 用 v-if 而不是 v-show：未开发入口只有 3 个，没必要给每个条目都留一个隐藏节点 -->
                 <span v-if="item.soon && !collapsed" class="oa-sider__soon">待开放</span>
@@ -350,15 +361,25 @@ async function logout() {
 .oa-sider__item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /*
- * 即时通讯未读角标：与条目文字拉开一点距离（xs 贴着字太近），
- * 并用主题里的柔和红替代 antd 默认的 #ff4d4f —— 那个亮红在深色侧栏上太扎眼。
- * 颜色只来自 `src/theme`（`--oa-semantic-error`），不在这里写死色值。
+ * 未读小圆点：**靠条目最右**、不带数字，用主题里的柔和红（`--oa-semantic-error`）
+ * 而不是 antd 默认的亮红 #ff4d4f —— 后者在深色侧栏上太扎眼。颜色只来自 `src/theme`。
+ *
+ * 为什么用绝对定位：标题与圆点被 antd 包在 `.ant-menu-title-content` 里，而那一层的宽度
+ * 由内容决定（实测标题右边 116px / 条目内容右边界 232px），靠 flex 撑满会被内部包裹层吃掉。
+ * 定位到条目的右内边距上与 antd 自己画角标的方式一致，且不受包裹层宽度影响。
  */
-.oa-sider__item-badge { flex: none; margin-left: var(--oa-space-sm); line-height: 1; }
+.oa-sider__item { position: relative; }
 
-.oa-sider__item-badge :deep(.ant-badge-count) {
+.oa-sider__item-dot {
+  position: absolute;
+  top: 50%;
+  /* 与条目自身的右内边距对齐（实测 16px），圆点因此落在最右端 */
+  right: var(--oa-space-md);
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
   background: var(--oa-semantic-error);
-  box-shadow: none;
 }
 
 /* 未开发入口：整条压暗，避免看起来和可用入口一样；小标用弱边框弱文字，不用告警色 */

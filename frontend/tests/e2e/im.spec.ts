@@ -82,26 +82,39 @@ test('即时通讯：从侧栏进入，会话列表与未读角标都来自接�
 
   await login(page)
 
-  // 未读角标只放侧栏（顶栏铃铛留给通知中心）
-  await expect(page.locator('.oa-sider__item-badge').first()).toHaveText('2')
+  // 未读指示器只放侧栏（顶栏铃铛留给通知中心），且是**纯小圆点**：不带数字
+  const dot = page.locator('.oa-sider__item-dot').first()
+  await expect(dot).toBeVisible()
+  await expect(dot).toHaveText('')
 
   /*
-   * 角标样式回归：用户明确要求「淡一点、离字远一点」。
-   * - 背景必须是主题里的柔和红（`--oa-semantic-error` = #c8443c），不是 antd 默认的亮红 #ff4d4f；
-   * - 与条目文字的间距不能回到贴着字的 4px。
+   * 圆点样式回归（用户要求「纯小圆点、不带数字、位置靠右」）：
+   * - 背景是主题里的柔和红（`--oa-semantic-error` = #c8443c），不是 antd 默认的亮红 #ff4d4f；
+   * - 必须贴在条目**右端**（距条目右边界的距离远小于距文字的距离）；
+   * - 条数不丢：挂在 title / aria-label 上（悬停可见、读屏可读）。
    */
-  const badgeStyle = await page.locator('.oa-sider__item-badge .ant-badge-count').first().evaluate((el) => {
-    const wrap = el.closest('.oa-sider__item-badge') as HTMLElement
-    const label = wrap.parentElement?.querySelector('.oa-sider__item-label') as HTMLElement | null
+  const dotInfo = await dot.evaluate((el) => {
+    const item = el.closest('.ant-menu-item') as HTMLElement
+    const label = item?.querySelector('.oa-sider__item-label') as HTMLElement | null
+    const box = el.getBoundingClientRect()
+    const itemBox = item.getBoundingClientRect()
     return {
       background: getComputedStyle(el).backgroundColor,
-      boxShadow: getComputedStyle(el).boxShadow,
-      gap: label ? Math.round(wrap.getBoundingClientRect().left - label.getBoundingClientRect().right) : -1,
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      title: el.getAttribute('title') ?? '',
+      ariaLabel: el.getAttribute('aria-label') ?? '',
+      gapAfterLabel: label ? Math.round(box.left - label.getBoundingClientRect().right) : -1,
+      gapToItemRight: Math.round(itemBox.right - box.right),
     }
   })
-  expect(badgeStyle.background).toBe('rgb(200, 68, 60)')
-  expect(badgeStyle.boxShadow).toBe('none')
-  expect(badgeStyle.gap).toBeGreaterThanOrEqual(8)
+  expect(dotInfo.background).toBe('rgb(200, 68, 60)')
+  expect(dotInfo.width).toBe(8)
+  expect(dotInfo.height).toBe(8)
+  // 靠右：到条目右端的距离明显小于到文字的距离
+  expect(dotInfo.gapToItemRight).toBeLessThan(dotInfo.gapAfterLabel)
+  expect(dotInfo.title).toContain('2')
+  expect(dotInfo.ariaLabel).toContain('2')
 
   await openImBySidebar(page)
   await expect(page.getByText('技术部负责人').first()).toBeVisible()
@@ -240,16 +253,17 @@ test('即时通讯：收到 CHANGED 提示后重新拉取未读数', async ({ pa
   })
 
   await login(page)
-  await expect(page.locator('.oa-sider__item-badge')).toHaveCount(0)
+  await expect(page.locator('.oa-sider__item-dot')).toHaveCount(0)
 
   // 服务端只推「有事发生」，客户端必须回服务端同步（这里未读数变成 5）
   unread = 5
   await expect
     .poll(() => {
       socket?.send(JSON.stringify({ type: 'CHANGED' }))
-      return page.locator('.oa-sider__item-badge').first().textContent().catch(() => null)
+      // 圆点不带数字：条数看 title / aria-label
+      return page.locator('.oa-sider__item-dot').first().getAttribute('title').catch(() => null)
     }, { timeout: 10_000 })
-    .toBe('5')
+    .toContain('5')
 })
 
 test('即时通讯：无权或已不存在的会话返回 404 时如实提示并可返回列表', async ({ page }) => {
