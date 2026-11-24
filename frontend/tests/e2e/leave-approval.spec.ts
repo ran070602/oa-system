@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 import { stubStaffApplicationsEmpty } from './support/staff-applications'
+import { stubExpenseApplicationsEmpty } from './support/expense-applications'
 
 /**
  * 请假审批第二批：详情 / 同意 / 驳回 / 撤回 / 已办 的界面准备测试。
@@ -143,6 +144,7 @@ test.beforeEach(async ({ page }) => {
       await page.route(EXPENSE_DETAIL_URL, (r) => r.fulfill(failed(404, 'NOT_FOUND', '不存在')))
   // 人事三类（加班/转正/离职）也要兜住，否则每个页签都会多出三个失败来源
   await stubStaffApplicationsEmpty(page)
+  await stubExpenseApplicationsEmpty(page)
 })
 
 test('我已审批：渲染真实已办行，且「我的办理」与「申请状态」分开显示', async ({ page }) => {
@@ -195,7 +197,8 @@ test('详情接口未接通：右栏如实说明，并明确历史与动作不�
   await openWithCards(page, '待我审批')
 
   const detail = page.getByTestId('approval-detail')
-  await expect(detail.getByText('该业务的详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。')).toBeVisible()
+  // 右栏的说明来自该业务的错误分类器（不再硬编码）：404 归为「接口尚未接通」，并回显服务端原因
+  await expect(detail.getByText('接口尚未接通：后端还没有提供请假接口（404），本页暂时无法提交或查询。')).toBeVisible()
   await expect(detail.getByText('详情接口尚未接通，暂不展示历史')).toBeVisible()
   // 未接通时不渲染审批流程轨道（不臆造历史）
   await expect(page.getByTestId('approval-process')).toHaveCount(0)

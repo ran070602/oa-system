@@ -465,6 +465,41 @@ export function approvalActionLabel(action: ApprovalActionKind): string {
   return action === 'APPROVE' ? '同意' : '驳回'
 }
 
+/**
+ * 办理动作的标签配色（时间线的「我的办理」用）。
+ *
+ * 只有 APPROVE 是成功、REJECT 是失败；转办 / 加签 / 回退**既不是同意也不是驳回**，
+ * 一律给中性色 —— 把它们染成红色会让用户以为办理被拒。
+ */
+export function handledActionTagColor(action: string | null | undefined): 'success' | 'error' | 'default' {
+  if (action === 'APPROVE') return 'success'
+  if (action === 'REJECT') return 'error'
+  return 'default'
+}
+
+/**
+ * 历史条目的意见栏标题。
+ *
+ * 转办 / 加签 / 回退填的是**操作原因**，不是审批结论：
+ * 统一写「审批意见」会让「转办 → 张三」下面挂着一句像是已批过的结论。
+ */
+export function historyNoteLabel(action: string | null | undefined): string {
+  switch (action) {
+    case 'APPROVE':
+    case 'REJECT':
+      return '审批意见'
+    case 'TRANSFER':
+      return '转办原因'
+    case 'ADD_SIGN_BEFORE':
+    case 'ADD_SIGN_AFTER':
+      return '加签说明'
+    case 'RETURN_PREVIOUS':
+      return '回退原因'
+    default:
+      return '说明'
+  }
+}
+
 /** 历史动作的中文文案（时间线用）。契约未定稿，映射表先在这里集中维护。 */
 export function historyActionLabel(action: string | null | undefined): string {
   switch (action) {
@@ -476,6 +511,19 @@ export function historyActionLabel(action: string | null | undefined): string {
       return '驳回'
     case 'WITHDRAW':
       return '撤回'
+    /*
+     * 2026-11-24 的通用审批扩展动作（`docs/api/approval-operations-implementation.md`）。
+     * 必须有自己的文案：这些动作**不等于同意**（转办只是换人、加签只是安排、回退只是重审），
+     * 显示成「同意」会直接误导审批历史。
+     */
+    case 'TRANSFER':
+      return '转办'
+    case 'ADD_SIGN_BEFORE':
+      return '前加签'
+    case 'ADD_SIGN_AFTER':
+      return '后加签'
+    case 'RETURN_PREVIOUS':
+      return '回退'
     default:
       return '未知动作'
   }

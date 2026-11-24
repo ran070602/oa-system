@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+﻿import { describe, expect, it } from 'vitest'
 import {
   REASON_MAX_LENGTH,
   beijingNowWallClock,
@@ -10,7 +10,9 @@ import {
   durationHoursBetween,
   extractFieldErrors,
   formatDuration,
+  handledActionTagColor,
   historyActionLabel,
+  historyNoteLabel,
   isWholeHour,
   leaveTypeLabel,
   normalizeWall,
@@ -424,5 +426,33 @@ describe('审批意见规则（负责人已确认：驳回必填、同意选填�
     expect(historyActionLabel('WITHDRAW')).toBe('撤回')
     expect(historyActionLabel('WHAT')).toBe('未知动作')
     expect(historyActionLabel(null)).toBe('未知动作')
+  })
+
+  it('扩展动作有各自的文案：转办 / 加签 / 回退都不能显示成「同意」', () => {
+    expect(historyActionLabel('TRANSFER')).toBe('转办')
+    expect(historyActionLabel('ADD_SIGN_BEFORE')).toBe('前加签')
+    expect(historyActionLabel('ADD_SIGN_AFTER')).toBe('后加签')
+    expect(historyActionLabel('RETURN_PREVIOUS')).toBe('回退')
+  })
+
+  it('办理标签配色：只有同意是成功、驳回是失败，转办/加签/回退一律中性色', () => {
+    expect(handledActionTagColor('APPROVE')).toBe('success')
+    expect(handledActionTagColor('REJECT')).toBe('error')
+    // 把转办染成红色会被读成「办理被拒」
+    expect(handledActionTagColor('TRANSFER')).toBe('default')
+    expect(handledActionTagColor('ADD_SIGN_BEFORE')).toBe('default')
+    expect(handledActionTagColor('ADD_SIGN_AFTER')).toBe('default')
+    expect(handledActionTagColor('RETURN_PREVIOUS')).toBe('default')
+    expect(handledActionTagColor(null)).toBe('default')
+  })
+
+  it('意见栏标题随动作变化：转办/加签/回退填的不是审批结论', () => {
+    expect(historyNoteLabel('APPROVE')).toBe('审批意见')
+    expect(historyNoteLabel('REJECT')).toBe('审批意见')
+    expect(historyNoteLabel('TRANSFER')).toBe('转办原因')
+    expect(historyNoteLabel('ADD_SIGN_BEFORE')).toBe('加签说明')
+    expect(historyNoteLabel('ADD_SIGN_AFTER')).toBe('加签说明')
+    expect(historyNoteLabel('RETURN_PREVIOUS')).toBe('回退原因')
+    expect(historyNoteLabel('SUBMIT')).toBe('说明')
   })
 })

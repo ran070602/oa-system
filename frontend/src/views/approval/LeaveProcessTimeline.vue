@@ -22,7 +22,7 @@
 import { computed } from 'vue'
 // 三类业务的 history / currentNode 字段形状一致，只有 ction 需要放宽成 string（后端返回的枚举各业务略有差异）
 import type { ApprovalHistoryItem, ApprovalNode } from '../../utils/approval-merge'
-import { FLOW_ENDED_LABEL, beijingNowWallClock, historyActionLabel, wireToDisplay } from '../../utils/leave'
+import { FLOW_ENDED_LABEL, beijingNowWallClock, historyActionLabel, historyNoteLabel, wireToDisplay } from '../../utils/leave'
 import { leaveV1StatusOf } from '../../theme'
 
 type Tone = 'success' | 'process' | 'error' | 'neutral'
@@ -37,6 +37,10 @@ interface ProcessStep {
   nodeName?: string | null
   time: string
   stateLabel: string
+  /** 意见栏标题：审批结论叫「审批意见」，转办/加签/回退各有各的叫法 */
+  noteLabel: string
+  /** 扩展动作的目标人（转办 / 加签 / 回退才有），显示成「→ 姓名」 */
+  targetName?: string | null
   tone: Tone
   comment?: string | null
   /** 当前节点：整块高亮，并展示「通过后」的流程走向 */
@@ -59,6 +63,14 @@ const TONE_BY_ACTION: Record<string, Tone> = {
   APPROVE: 'success',
   REJECT: 'error',
   WITHDRAW: 'neutral',
+  /*
+   * 通用审批扩展动作：既不是「同意」也不是「驳回」——转办只是换人、加签只是安排、
+   * 回退只是让上一节点重审。用 process（进行中/中性）色调，避免与审批结论混淆。
+   */
+  TRANSFER: 'process',
+  ADD_SIGN_BEFORE: 'process',
+  ADD_SIGN_AFTER: 'process',
+  RETURN_PREVIOUS: 'process',
 }
 
 /**
@@ -100,6 +112,8 @@ const steps = computed<ProcessStep[]>(() => {
       nodeName: item.nodeName ?? null,
       time: wireToDisplay(item.occurredAt),
       stateLabel: historyActionLabel(item.action),
+      noteLabel: historyNoteLabel(item.action),
+      targetName: item.targetEmployeeName ?? null,
       tone: TONE_BY_ACTION[item.action] ?? 'neutral',
       comment: item.comment ?? null,
       current: false,
@@ -121,6 +135,7 @@ const steps = computed<ProcessStep[]>(() => {
       nodeName: props.currentNode.nodeName ?? null,
       time: '',
       stateLabel: '审批中',
+      noteLabel: '说明',
       tone: 'process',
       comment: null,
       current: true,
@@ -178,6 +193,8 @@ const endedTone = computed<Tone>(() => {
           </div>
           <div class="oa-process__state" :class="`oa-process__state--${step.tone}`">
             {{ step.stateLabel }}
+            <!-- 扩展动作的目标人（转办/加签/回退）：没有它就看不出这一步把任务交给了谁 -->
+            <span v-if="step.targetName" class="oa-process__target">→ {{ step.targetName }}</span>
           </div>
           <div v-if="step.durationText" class="oa-process__info">{{ step.durationText }}</div>
           <!-- 走向只描述「本节点办结后会怎样」，不写剩余节点数：契约没有节点总数字段 -->
@@ -185,7 +202,7 @@ const endedTone = computed<Tone>(() => {
             本节点办结后：还有后续节点则继续流转，没有则流程结束；驳回则流程直接结束。
           </div>
           <div v-if="step.comment" class="oa-process__note" :class="`oa-process__note--${step.tone}`">
-            <span class="oa-process__note-label">审批意见</span>
+            <span class="oa-process__note-label">{{ step.noteLabel }}</span>
             <blockquote class="oa-process__note-text">{{ step.comment }}</blockquote>
           </div>
         </div>
@@ -364,6 +381,12 @@ const endedTone = computed<Tone>(() => {
 .oa-process__state {
   font-size: var(--oa-font-small);
   line-height: 20px;
+}
+
+/* 目标人跟在状态词后面（「转办 → 张三」），弱化一档，避免和状态词抢注意力 */
+.oa-process__target {
+  margin-left: var(--oa-space-xs);
+  color: var(--oa-text-secondary);
 }
 
 .oa-process__state--success {

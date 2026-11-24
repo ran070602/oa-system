@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 import { stubStaffApplicationsEmpty } from './support/staff-applications'
+import { stubExpenseApplicationsEmpty } from './support/expense-applications'
 
 /**
  * 审批中心「三业务合并单列表」浏览器测试。
@@ -122,6 +123,7 @@ test.beforeEach(async ({ page }) => {
   await page.route(EXPENSE_DETAIL, (r) => r.fulfill(fail(404, 'NOT_FOUND', '不存在')))
   // 人事三类（加班/转正/离职）也要兜住：中心的六个来源里少一个替身就会打出真实后端
   await stubStaffApplicationsEmpty(page)
+  await stubExpenseApplicationsEmpty(page)
 })
 
 /** 登录：认证后端由 `support/auth.ts` 在网络层扮演（前端已无运行时 Mock 模式） */
@@ -294,10 +296,16 @@ test('点出差卡片：详情请求打到出差详情接口，字段按出差�
   await openApprovalCenter(page)
 
   // 第一张卡片就是最新的出差
-  await page.locator('[data-testid="approval-card"]').first().click()
-  await expect(page.getByText('出差类型')).toBeVisible()
-  await expect(page.getByText('客户拜访')).toBeVisible()
-  await expect(page.getByText('出发城市')).toBeVisible()
+  const card = page.locator('[data-testid="approval-card"]').first()
+  await card.click()
+  await expect(card).toContainText('客户现场评审')
+  // 业务特有字段在**卡片与右栏都要有**（卡片约定「只压缩密度，不减信息」）
+  await expect(card).toContainText('出发城市')
+  await expect(card).toContainText('上海')
+  const detail = page.getByTestId('approval-detail')
+  await expect(detail.getByText('出差类型')).toBeVisible()
+  await expect(detail.getByText('客户拜访')).toBeVisible()
+  await expect(detail.getByText('出发城市')).toBeVisible()
   await expect(page.locator('.oa-detail').getByText('上海', { exact: true })).toBeVisible()
   // 列表首次选中与手动点击各会取一次详情；关键是**只打出差端点**，没有误打请假/报销
   expect(detailHits.length).toBeGreaterThan(0)

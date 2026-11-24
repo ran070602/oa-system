@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * 审批中心左栏的「申请卡片」。
  *
@@ -17,7 +17,7 @@
  * 只压缩密度，不减信息（事由、起止时间、当前节点或我的办理、申请人、提交时间全部保留）。
  */
 import type { ApprovalRow } from '../../utils/approval-merge'
-import { FLOW_ENDED_LABEL, historyActionLabel, wireToDisplay } from '../../utils/leave'
+import { FLOW_ENDED_LABEL, handledActionTagColor, historyActionLabel, wireToDisplay } from '../../utils/leave'
 import { leaveV1StatusOf } from '../../theme'
 
 const props = defineProps<{
@@ -72,22 +72,35 @@ function onSelect() {
     </div>
 
     <dl class="oa-task-card__rows">
-      <div class="oa-task-card__row">
+      <!--
+        事由 / 起止时间按**是否有值**显示：没有这些字段的业务（如普通费用报销只有
+        预算部门、金额、费用类型）不该出现「事由 未填写」「开始时间」这种空占位 ——
+        那会把「该业务没有这个字段」误读成「申请人没填」。右栏详情用的是同一套规则。
+      -->
+      <div v-if="row.reason" class="oa-task-card__row">
         <dt>事由</dt>
-        <dd :title="row.reason">{{ row.reason || '未填写' }}</dd>
+        <dd :title="row.reason">{{ row.reason }}</dd>
       </div>
-      <div class="oa-task-card__row">
+      <div v-if="row.startTime" class="oa-task-card__row">
         <dt>开始时间</dt>
         <dd>{{ wireToDisplay(row.startTime) }}</dd>
       </div>
-      <div class="oa-task-card__row">
+      <div v-if="row.endTime" class="oa-task-card__row">
         <dt>结束时间</dt>
         <dd>{{ wireToDisplay(row.endTime) }}</dd>
+      </div>
+      <!--
+        业务特有字段（出差的城市、费用报销的预算部门与金额）：卡片自己的约定是
+        「只压缩密度，不减信息」，右栏详情能看到的这些字段，列表卡也应该看得到。
+      -->
+      <div v-for="field in row.extraFields ?? []" :key="field.label" class="oa-task-card__row">
+        <dt>{{ field.label }}</dt>
+        <dd :title="field.value">{{ field.value }}</dd>
       </div>
       <div v-if="isHandled()" class="oa-task-card__row">
         <dt>我的办理</dt>
         <dd class="oa-task-card__handled">
-          <a-tag :color="row.action === 'APPROVE' ? 'success' : 'error'">
+          <a-tag :color="handledActionTagColor(row.action)">
             {{ handledLabel() }}
           </a-tag>
           <span class="oa-task-card__handled-at">{{ wireToDisplay(row.handledAt ?? '') }}</span>

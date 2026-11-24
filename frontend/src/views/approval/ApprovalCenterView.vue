@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * 审批中心（`/approvals/todo` · `/approvals/mine` · `/approvals/done` 三条真实路由共用本组件）。
  *
@@ -59,6 +59,8 @@ import type {
 import type { PageResult } from '../../types/api'
 import type { LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../../types/leave'
 import type { StaffApplicationType, StaffDoneItem, StaffSummary } from '../../types/staff-application'
+import type { ExpenseApplicationDone, ExpenseApplicationSummary } from '../../types/expense'
+import type { OperationBusinessType, OperationKind } from '../../types/approval-operation'
 import {
   completeStaffTask,
   getMyStaffApplications,
@@ -68,6 +70,18 @@ import {
   withdrawStaffApplication,
 } from '../../api/staff-application'
 import {
+  completeExpenseTask,
+  getExpenseDone,
+  getExpenseDetail,
+  getExpenseTodo,
+  getMyExpenseApplications,
+  withdrawExpenseApplication,
+} from '../../api/expense'
+import { addSignTask, returnPreviousTask, transferTask } from '../../api/approval-operations'
+import ApprovalOperationModal from './ApprovalOperationModal.vue'
+import { classifyExpenseError } from '../../utils/expense'
+import { classifyOperationError, operationLabel, positionOf, validateOperationComment } from '../../utils/approval-operation'
+import {
   APPROVAL_BUSINESS_LABEL,
   APPROVAL_BUSINESS_ORDER,
   approvalRowSubject,
@@ -75,6 +89,9 @@ import {
   normalizeExpenseDetail,
   normalizeExpenseDoneRow,
   normalizeExpenseRow,
+  normalizeGeneralExpenseDetail,
+  normalizeGeneralExpenseDoneRow,
+  normalizeGeneralExpenseRow,
   normalizeLeaveDetail,
   normalizeLeaveRow,
   normalizeStaffDetail,
@@ -210,6 +227,23 @@ async function fetchSource(business: ApprovalBusiness, tab: TabKey, need: number
     return { records: r.records.map((row) => normalizeStaffRow(row, business)), total: r.total }
   }
 
+  /* 普通费用报销（`/expense-applications`）：与差旅报销是两套端点与数据表 */
+  if (business === 'expense') {
+    if (tab === 'todo') {
+      const r = await fetchSourceRows<ExpenseApplicationSummary>((page, size) => getExpenseTodo({ page, size }), need)
+      return { records: r.records.map(normalizeGeneralExpenseRow), total: r.total }
+    }
+    if (tab === 'done') {
+      const r = await fetchSourceRows<ExpenseApplicationDone>((page, size) => getExpenseDone({ page, size }), need)
+      return { records: r.records.map(normalizeGeneralExpenseDoneRow), total: r.total }
+    }
+    const r = await fetchSourceRows<ExpenseApplicationSummary>(
+      (page, size) => getMyExpenseApplications({ page, size }),
+      need,
+    )
+    return { records: r.records.map(normalizeGeneralExpenseRow), total: r.total }
+  }
+
   if (business === 'business-trip') {
     if (tab === 'todo') {
       const r = await fetchSourceRows<TripPage['records'][number]>((page, size) => getBusinessTripTodo({ page, size }), need)
@@ -248,7 +282,7 @@ async function load() {
     // 归并需要每类各取「当前页之前的全部 + 本页」
     const need = current * pageSize
 
-    // 六类业务各自独立请求：一类失败不影响其余来源继续展示
+    // 七类业务各自独立请求：一类失败不影响其余来源继续展示
     const settled = await Promise.all(
       APPROVAL_BUSINESS_ORDER.map(async (business) => {
         try {
@@ -408,6 +442,20 @@ function onRowSelect(row: Row) {
   selectRow(row)
 }
 
+/**
+ * 按业务取详情并归一到同一种形状。
+ *
+ * 七个来源的详情端点与返回结构各不相同（请看契约），一律在这里分派；
+ * 用 if/else 而不是层层嵌套三元 —— 七个分支的嵌套三元已经读不动了。
+ */
+async function fetchApprovalDetail(row: Pick<Row, 'business' | 'applicationId'>): Promise<ApprovalDetail> {
+  if (row.business === 'leave') return normalizeLeaveDetail(await getLeaveDetail(row.applicationId))
+  if (row.business === 'business-trip') return normalizeTripDetail(await getBusinessTripDetail(row.applicationId))
+  if (row.business === 'travel-expense') return normalizeExpenseDetail(await getTravelExpenseDetail(row.applicationId))
+  if (row.business === 'expense') return normalizeGeneralExpenseDetail(await getExpenseDetail(row.applicationId))
+  return normalizeStaffDetail(await getStaffApplicationDetail(row.business, row.applicationId))
+}
+
 async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
   const seq = ++detailSeq
   detailLoading.value = true
@@ -415,23 +463,18 @@ async function loadDetail(row: Pick<Row, 'business' | 'applicationId'>) {
   detailData.value = null
   try {
     // 各业务的详情接口与返回结构都不同，在这里按业务分派并归一到同一种形状
-    const data: ApprovalDetail = row.business === 'leave'
-      ? normalizeLeaveDetail(await getLeaveDetail(row.applicationId))
-      : row.business === 'business-trip'
-        ? normalizeTripDetail(await getBusinessTripDetail(row.applicationId))
-        : isStaffBusiness(row.business)
-          ? normalizeStaffDetail(await getStaffApplicationDetail(row.business as StaffApplicationType, row.applicationId))
-          : normalizeExpenseDetail(await getTravelExpenseDetail(row.applicationId))
+    const data = await fetchApprovalDetail(row)
     if (seq !== detailSeq) return
     detailData.value = data
   } catch (error) {
     if (seq !== detailSeq) return
     const info = classifyBusinessError(row.business, error)
-    // 接口未实现（404）时如实说明，并退回展示列表已有字段 —— 不伪造历史与可执行动作
-    detailNotice.value =
-      info.scope === 'unavailable'
-        ? '该业务的详情接口尚未接通：下方仅展示列表已返回的字段，审批历史与可执行动作不可用。'
-        : `${info.title}：${info.detail}`
+    /*
+     * 七个来源的详情接口现在都已实现，所以这里的 unavailable 通常是「单据不存在 / 不可见」——
+     * 直接回显分类器给出的原因，不要笼统说成「详情接口尚未接通」，
+     * 那会把「单据不存在」误导成「功能还没上线」。退回展示列表已有字段这一点不变。
+     */
+    detailNotice.value = `${info.title}：${info.detail}`
   } finally {
     if (seq === detailSeq) detailLoading.value = false
   }
@@ -488,6 +531,12 @@ function startAction(kind: ApprovalActionKind) {
  * 网络失败对页面而言等同于服务端异常，交给统一的 error 分支处理。
  */
 function classifyBusinessError(business: ApprovalBusiness, error: unknown): LeaveErrorInfo {
+  if (business === 'expense') {
+    // 普通费用报销的分类器（注意与差旅报销的 `classifyTravelError` 是两套）
+    const info = classifyExpenseError(error)
+    const scope: LeaveErrorInfo['scope'] = info.scope === 'network' ? 'server' : info.scope
+    return { scope, title: info.title, detail: info.detail, keepRequestId: false }
+  }
   if (!isStaffBusiness(business)) return classifyLeaveError(error)
   const info = classifyStaffError(error)
   const scope: LeaveErrorInfo['scope'] = info.scope === 'network' ? 'server' : info.scope
@@ -498,6 +547,16 @@ function classifyBusinessError(business: ApprovalBusiness, error: unknown): Leav
     // 两个分类器的字段键不同，这里不把人事的字段级原因混进请假类型里
     keepRequestId: false,
   }
+}
+
+/** 同意 / 驳回仍走各业务自己的 `complete`（契约：四个扩展动作不得放进 complete） */
+async function submitDecision(business: ApprovalBusiness, taskId: string, comment: string): Promise<void> {
+  const body = buildCompleteRequest(actionKind.value, comment)
+  if (business === 'leave') await completeApprovalTask(taskId, body)
+  else if (business === 'business-trip') await completeBusinessTripTask(taskId, body)
+  else if (business === 'travel-expense') await completeTravelExpenseTask(taskId, body)
+  else if (business === 'expense') await completeExpenseTask(taskId, body)
+  else await completeStaffTask(business, taskId, body)
 }
 
 async function onActionSubmit(comment: string) {
@@ -511,12 +570,7 @@ async function onActionSubmit(comment: string) {
   actionSubmitting.value = true
   try {
     // 各业务的办理端点不同，按业务分派；请求体口径一致（驳回必填、同意选填）
-    const body = buildCompleteRequest(actionKind.value, comment)
-    if (row.business === 'leave') await completeApprovalTask(taskId, body)
-    else if (row.business === 'business-trip') await completeBusinessTripTask(taskId, body)
-    else if (isStaffBusiness(row.business)) {
-      await completeStaffTask(row.business as StaffApplicationType, taskId, body)
-    } else await completeTravelExpenseTask(taskId, body)
+    await submitDecision(row.business, taskId, comment)
     actionOpen.value = false
     message.success(`${approvalActionLabel(actionKind.value)}已提交`)
     await refreshAll()
@@ -537,6 +591,93 @@ async function onActionSubmit(comment: string) {
   }
 }
 
+/* --------------------- 通用审批扩展动作（转办/加签/回退） --------------------- */
+
+const operationOpen = ref(false)
+const operationKind = ref<OperationKind>('TRANSFER')
+const operationSubmitting = ref(false)
+
+/** 四个动作的可用性**只**看服务端 allowedActions（额度与节点约束都在服务端） */
+const canTransfer = computed(() => allowedActions.value.includes('TRANSFER'))
+const canAddSignBefore = computed(() => allowedActions.value.includes('ADD_SIGN_BEFORE'))
+const canAddSignAfter = computed(() => allowedActions.value.includes('ADD_SIGN_AFTER'))
+const canReturnPrevious = computed(() => allowedActions.value.includes('RETURN_PREVIOUS'))
+
+/** 弹窗需要业务类型；未选中时给一个占位值（弹窗此时也不会打开） */
+const operationBusinessType = computed<OperationBusinessType>(
+  () => detailRow.value?.business ?? APPROVAL_BUSINESS_ORDER[0],
+)
+
+function startOperation(kind: OperationKind) {
+  operationKind.value = kind
+  operationOpen.value = true
+}
+
+async function onOperationSubmit(payload: {
+  kind: OperationKind
+  targetEmployeeId?: string
+  comment: string
+}) {
+  const row = detailRow.value
+  const taskId = actionTaskId.value
+  if (!row) return
+  if (!taskId) {
+    message.error('缺少任务标识，无法执行该操作')
+    return
+  }
+  // 意见必填（契约：三个动作的意见都必填、≤500 码点）；弹窗也校验，这里再兜一道
+  const commentError = validateOperationComment(payload.comment)
+  if (commentError) {
+    message.error(commentError)
+    return
+  }
+  if (payload.kind !== 'RETURN_PREVIOUS' && !payload.targetEmployeeId) {
+    message.error('请先选择目标人员')
+    return
+  }
+  operationSubmitting.value = true
+  try {
+    const comment = payload.comment.trim()
+    const business = row.business
+    if (payload.kind === 'TRANSFER') {
+      await transferTask(business, taskId, { targetEmployeeId: payload.targetEmployeeId ?? '', comment })
+    } else if (payload.kind === 'RETURN_PREVIOUS') {
+      await returnPreviousTask(business, taskId, { comment })
+    } else {
+      // 加签位置由动作决定（前加签 BEFORE / 后加签 AFTER）；取不到就不发请求，避免发一个位置错误的请求
+      const position = positionOf(payload.kind)
+      if (!position) {
+        message.error('无法确定加签位置，请重新打开操作面板')
+        return
+      }
+      await addSignTask(business, taskId, {
+        targetEmployeeId: payload.targetEmployeeId ?? '',
+        position,
+        comment,
+      })
+    }
+    operationOpen.value = false
+    message.success(`${operationLabel(payload.kind)}已提交`)
+    // 契约：每个操作都会替换成新的 taskId，必须重新读取列表与详情，旧 taskId 不能再使用
+    await refreshAll()
+  } catch (error) {
+    const info = classifyOperationError(error)
+    if (info.scope === 'permission') {
+      message.error(info.detail)
+    } else if (info.scope === 'field' || info.scope === 'form') {
+      // 填写类问题（意见为空/超长、目标人不合规）：**不关闭弹窗**，让用户改完直接重提
+      message.error(`${info.title}：${info.detail}`)
+    } else {
+      // 任务已被处理 / 单据状态已变 / 目标人不可用 / 结果未知：关闭并重读，避免用旧 taskId 继续操作
+      message.error(`${info.title}：${info.detail}`)
+      operationOpen.value = false
+      await refreshAll()
+    }
+  } finally {
+    operationSubmitting.value = false
+  }
+}
+
 function onWithdraw() {
   const row = detailRow.value
   if (!row) return
@@ -550,9 +691,9 @@ function onWithdraw() {
       try {
         if (row.business === 'leave') await withdrawLeaveApplication(row.applicationId)
         else if (row.business === 'business-trip') await withdrawBusinessTrip(row.applicationId)
-        else if (isStaffBusiness(row.business)) {
-          await withdrawStaffApplication(row.business as StaffApplicationType, row.applicationId)
-        } else await withdrawTravelExpense(row.applicationId)
+        else if (row.business === 'travel-expense') await withdrawTravelExpense(row.applicationId)
+        else if (row.business === 'expense') await withdrawExpenseApplication(row.applicationId)
+        else await withdrawStaffApplication(row.business, row.applicationId)
         message.success('申请已撤回')
         // 撤回成功后同样要重读**列表与详情**：右栏的流程节点与 allowedActions 都已过期
         await refreshAll()
@@ -597,7 +738,7 @@ function onWithdraw() {
         v-if="apiUnavailable"
         status="warning"
         title="接口尚未接通"
-        sub-title="请假、出差、差旅报销与人事（加班/转正/离职）的查询接口都没有返回数据，本页暂时没有可展示的真实内容。"
+        sub-title="请假、出差、差旅报销、费用报销与人事（加班/转正/离职）的查询接口都没有返回数据，本页暂时没有可展示的真实内容。"
       >
         <template #extra><a-button type="primary" @click="load">重试</a-button></template>
       </a-result>
@@ -667,10 +808,18 @@ function onWithdraw() {
           :can-approve="canApprove"
           :can-reject="canReject"
           :can-withdraw="canWithdraw"
+          :can-transfer="canTransfer"
+          :can-add-sign-before="canAddSignBefore"
+          :can-add-sign-after="canAddSignAfter"
+          :can-return-previous="canReturnPrevious"
           @approve="startAction('APPROVE')"
           @reject="startAction('REJECT')"
           @withdraw="onWithdraw"
           @refresh="reloadDetail"
+          @transfer="startOperation('TRANSFER')"
+          @add-sign-before="startOperation('ADD_SIGN_BEFORE')"
+          @add-sign-after="startOperation('ADD_SIGN_AFTER')"
+          @return-previous="startOperation('RETURN_PREVIOUS')"
         />
       </div>
     </a-card>
@@ -681,6 +830,17 @@ function onWithdraw() {
       :submitting="actionSubmitting"
       :subject="actionSubject"
       @submit="onActionSubmit"
+    />
+
+    <!-- 转办 / 前加签 / 后加签 / 回退：独立端点，不复用 complete（契约明令） -->
+    <ApprovalOperationModal
+      v-model:open="operationOpen"
+      :kind="operationKind"
+      :business-type="operationBusinessType"
+      :task-id="actionTaskId"
+      :subject="actionSubject"
+      :submitting="operationSubmitting"
+      @submit="onOperationSubmit"
     />
   </div>
 </template>

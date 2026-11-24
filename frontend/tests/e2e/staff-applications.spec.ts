@@ -1,6 +1,7 @@
 ﻿import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 import { stubStaffApplicationsEmpty } from './support/staff-applications'
+import { stubExpenseApplicationsEmpty } from './support/expense-applications'
 
 /**
  * 加班 / 转正 / 离职：申请页与审批中心接入。
@@ -93,6 +94,7 @@ const overtimeTodoRow = {
 test.beforeEach(async ({ page }) => {
   await stubAuthBackend(page)
   await stubStaffApplicationsEmpty(page)
+  await stubExpenseApplicationsEmpty(page)
 })
 
 test('加班页：过去的时间在面板里就不可选（与请假/出差同一套口径）', async ({ page }) => {

@@ -27,6 +27,7 @@ import type {
 } from '../types/travel'
 import type { LeaveDetail, LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../types/leave'
 import type { StaffDetail, StaffDoneItem, StaffSummary } from '../types/staff-application'
+import type { ExpenseApplicationDone, ExpenseApplicationDetail, ExpenseApplicationSummary } from '../types/expense'
 import { overtimeTypeLabel } from './staff-application'
 import { formatDuration, wireToDisplay } from './leave'
 
@@ -37,6 +38,9 @@ import { formatDuration, wireToDisplay } from './leave'
  * （`/api/v1/staff-applications/{type}`，见 `docs/api/staff-applications-v1.md`），
  * 但在这里仍是**三个独立来源**：它们的列表 / 待办 / 已办各自分页，
  * 归并层需要按来源独立取数与独立失败。
+ *
+ * `travel-expense`（差旅报销，`/travel-expenses`）与 `expense`（普通费用报销，`/expense-applications`）
+ * 是**两套端点与两张数据表**，不能合并成一个来源。
  */
 export type ApprovalBusiness =
   | 'leave'
@@ -45,6 +49,7 @@ export type ApprovalBusiness =
   | 'overtime'
   | 'regularization'
   | 'resignation'
+  | 'expense'
 
 /** 声明顺序 = 并列时的先后顺序（不要随意调整，它决定翻页稳定性） */
 export const APPROVAL_BUSINESS_ORDER: readonly ApprovalBusiness[] = [
@@ -54,6 +59,7 @@ export const APPROVAL_BUSINESS_ORDER: readonly ApprovalBusiness[] = [
   'overtime',
   'regularization',
   'resignation',
+  'expense',
 ]
 
 export const APPROVAL_BUSINESS_LABEL: Record<ApprovalBusiness, string> = {
@@ -63,6 +69,7 @@ export const APPROVAL_BUSINESS_LABEL: Record<ApprovalBusiness, string> = {
   overtime: '加班',
   regularization: '转正',
   resignation: '离职',
+  expense: '费用报销',
 }
 
 /** 人事三类（路径值 = 后端 `{type}`）；**其余业务不在此列** */
@@ -84,6 +91,13 @@ export interface ApprovalHistoryItem {
   nodeName?: string | null
   occurredAt: string
   comment?: string | null
+  /**
+   * 通用审批扩展动作的目标人（转办 / 加签 / 回退才有）。
+   * 契约：`targetEmployeeId`、`targetEmployeeName`、`taskKind`（BUSINESS / ADD_SIGN_BEFORE / ADD_SIGN_AFTER）。
+   */
+  targetEmployeeId?: string | null
+  targetEmployeeName?: string | null
+  taskKind?: string | null
 }
 
 /** 归一后的流程节点 */
@@ -338,6 +352,14 @@ export function normalizeStaffDoneRow(row: StaffDoneItem, type: ApprovalBusiness
  */
 export function approvalRowSubject(row: ApprovalRow): string {
   const head = `${row.applicantName} · ${row.businessLabel}`
+  /*
+   * 普通费用报销没有起止时间与时长（契约里只有预算部门、金额、费用类型），
+   * 不能套用下面的「起止 ~ 时长」模板 —— 那会拼出「~ （—）」这种没有意义的标题。
+   */
+  if (row.business === 'expense') {
+    const amount = row.extraFields?.find((field) => field.label === '报销金额')?.value
+    return amount ? `${head} · ${row.typeLabel} · ${amount}` : `${head} · ${row.typeLabel}`
+  }
   if (row.business === 'overtime') {
     return `${head} · ${row.typeLabel} · ${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}（${formatDuration(row.durationHours)}）`
   }
@@ -354,7 +376,8 @@ export function normalizeStaffDetail(detail: StaffDetail): ApprovalDetail {
   if (detail.workSummary?.trim()) sections.push({ label: '试用期工作小结', text: detail.workSummary })
   if (detail.handoverPlan?.trim()) sections.push({ label: '交接说明', text: detail.handoverPlan })
   return {
-    history: (detail.history ?? []) as ApprovalHistoryItem[],
+    // 两个接口的历史项结构一致（目标人与任务类型都是可选字段），不需要断言压平类型
+    history: detail.history ?? [],
     currentNode: detail.application?.currentNode ?? null,
     currentTaskId: detail.currentTaskId ?? null,
     allowedActions: detail.allowedActions ?? [],
@@ -363,11 +386,85 @@ export function normalizeStaffDetail(detail: StaffDetail): ApprovalDetail {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 普通费用报销（/expense-applications）归一                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 金额是**十进制字符串**（契约明确：避免浏览器大金额精度丢失），
+ * 因此这里只做千分位排版，**绝不 parseFloat**：整数部分按三位加逗号，小数部分原样保留。
+ */
+export function formatAmountString(value: string | null | undefined): string {
+  const raw = (value ?? '').trim()
+  if (!raw) return '—'
+  const match = /^(-?)(\d+)(\.\d+)?$/.exec(raw)
+  if (!match) return raw
+  const [, sign, integer, decimals = ''] = match
+  return `${sign}¥ ${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${decimals}`
+}
+
+/**
+ * 普通费用报销行。它没有时段、没有时长、也没有事由（只有费用类型与金额），
+ * 所以 startTime / endTime / durationHours / reason 一律**留空**，
+ * 右栏按空值隐藏这些字段，不显示「— 小时」这种不存在的量。
+ */
+export function normalizeGeneralExpenseRow(row: ExpenseApplicationSummary): ApprovalRow {
+  return {
+    key: `expense:${row.applicationId}:${row.taskId ?? ''}`,
+    business: 'expense',
+    businessLabel: APPROVAL_BUSINESS_LABEL.expense,
+    applicationId: row.applicationId,
+    taskId: row.taskId ?? null,
+    applicantName: row.applicantName,
+    departmentName: row.departmentName,
+    typeFieldLabel: '费用类型',
+    typeLabel: row.expenseType || '—',
+    reasonLabel: '费用说明',
+    reason: '',
+    startTime: '',
+    endTime: '',
+    durationHours: 0,
+    status: row.status,
+    submittedAt: row.submittedAt,
+    timeKey: row.submittedAt,
+    currentNode: row.currentNode ?? null,
+    extraFields: [
+      { label: '预算部门', value: row.budgetDepartmentName || '—' },
+      { label: '报销金额', value: formatAmountString(row.requestedAmount) },
+    ],
+    allowedActions: [],
+  }
+}
+
+/** 普通费用报销已办行（嵌套结构，与出差/差旅报销一致） */
+export function normalizeGeneralExpenseDoneRow(row: ExpenseApplicationDone): ApprovalRow {
+  const base = normalizeGeneralExpenseRow({ ...row.application, taskId: row.taskId })
+  return {
+    ...base,
+    key: `expense:${row.application.applicationId}:${row.taskId}`,
+    action: row.action,
+    handledAt: row.handledAt,
+    timeKey: row.handledAt,
+  }
+}
+
+/** 普通费用报销详情：与其它业务同形，没有列表不具备的长文本 */
+export function normalizeGeneralExpenseDetail(detail: ExpenseApplicationDetail): ApprovalDetail {
+  return {
+    // 两个接口的历史项结构一致（目标人与任务类型都是可选字段），不需要断言压平类型
+    history: detail.history ?? [],
+    currentNode: detail.application?.currentNode ?? null,
+    currentTaskId: detail.currentTaskId ?? null,
+    allowedActions: detail.allowedActions ?? [],
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* 详情归一                                                                     */
 /* -------------------------------------------------------------------------- */
 export function normalizeLeaveDetail(detail: LeaveDetail): ApprovalDetail {
   return {
-    history: (detail.history ?? []) as ApprovalHistoryItem[],
+    // 两个接口的历史项结构一致（目标人与任务类型都是可选字段），不需要断言压平类型
+    history: detail.history ?? [],
     currentNode: detail.currentNode ?? null,
     // 请假详情的当前任务是个对象；出差/报销是字符串。这里统一成字符串
     currentTaskId: detail.currentTask?.taskId ?? null,
@@ -377,7 +474,8 @@ export function normalizeLeaveDetail(detail: LeaveDetail): ApprovalDetail {
 
 export function normalizeTripDetail(detail: TripDetail): ApprovalDetail {
   return {
-    history: (detail.history ?? []) as ApprovalHistoryItem[],
+    // 两个接口的历史项结构一致（目标人与任务类型都是可选字段），不需要断言压平类型
+    history: detail.history ?? [],
     currentNode: detail.application?.currentNode ?? null,
     currentTaskId: detail.currentTaskId ?? null,
     allowedActions: detail.allowedActions ?? [],
@@ -386,7 +484,8 @@ export function normalizeTripDetail(detail: TripDetail): ApprovalDetail {
 
 export function normalizeExpenseDetail(detail: ExpenseDetail): ApprovalDetail {
   return {
-    history: (detail.history ?? []) as ApprovalHistoryItem[],
+    // 两个接口的历史项结构一致（目标人与任务类型都是可选字段），不需要断言压平类型
+    history: detail.history ?? [],
     currentNode: detail.application?.currentNode ?? null,
     currentTaskId: detail.currentTaskId ?? null,
     allowedActions: detail.allowedActions ?? [],

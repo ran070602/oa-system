@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   APPROVAL_BUSINESS_ORDER,
   approvalRowSubject,
+  formatAmountString,
   isStaffBusiness,
   mergeApprovalRows,
   normalizeExpenseDoneRow,
   normalizeExpenseRow,
+  normalizeGeneralExpenseDetail,
+  normalizeGeneralExpenseDoneRow,
+  normalizeGeneralExpenseRow,
   normalizeLeaveDetail,
   normalizeLeaveRow,
   normalizeStaffDetail,
@@ -19,6 +23,7 @@ import type { ApprovalRow } from '../src/utils/approval-merge'
 import type { ExpenseSummary, TripDoneItem, TripSummary } from '../src/types/travel'
 import type { LeaveSummary } from '../src/types/leave'
 import type { StaffSummary } from '../src/types/staff-application'
+import type { ExpenseApplicationSummary } from '../src/types/expense'
 
 /** 与视图层同名的标签函数在测试里用最简实现，避免测试依赖主题/文案表 */
 const tripTypeLabel = (value: string) => `类型:${value}`
@@ -99,6 +104,25 @@ const staffSource = (over: Partial<StaffSummary> = {}): StaffSummary => ({
   submittedAt: '2026-11-23T09:00:00+08:00',
   currentNode: { nodeKey: 'first', nodeName: '技术部负责人', assigneeName: '技术部负责人' },
   taskId: 'T-10',
+  ...over,
+})
+
+/** 普通费用报销（`/expense-applications`）的摘要：与差旅报销是两套端点，字段也不同 */
+const expenseApplicationSource = (over: Partial<ExpenseApplicationSummary> = {}): ExpenseApplicationSummary => ({
+  applicationId: '61',
+  businessType: 'expense',
+  applicantId: '3',
+  applicantName: '技术部员工',
+  departmentName: '技术部',
+  budgetDepartmentId: '3',
+  budgetDepartmentName: '技术部',
+  expenseType: '办公用品',
+  // 16 位整数 + 两位小数：用来证明展示层没有走 parseFloat
+  requestedAmount: '9999999999999999.99',
+  status: 'PENDING',
+  submittedAt: '2026-11-24T09:12:00+08:00',
+  currentNode: { nodeKey: 'firstApproval', nodeName: '技术部负责人', assigneeName: '技术部负责人' },
+  taskId: 'T-76',
   ...over,
 })
 
@@ -198,9 +222,93 @@ describe('归一化：三类业务 → 同一种行', () => {
     expect(detail.currentNode?.nodeName).toBe('二级审批')
   })
 
-  it('业务声明顺序固定为 请假 → 出差 → 差旅报销 → 加班 → 转正 → 离职（并列时的先后依据）', () => {
-    // 人事三类追加在原有三类**之后**：原有三类的并列先后关系不变，翻页稳定性不受影响
+  it('业务声明顺序固定为 请假 → 出差 → 差旅报销 → 加班 → 转正 → 离职 → 费用报销（并列时的先后依据）', () => {
+    // 新增来源一律**追加在末尾**：原有来源的并列先后关系不变，翻页稳定性不受影响
     expect(APPROVAL_BUSINESS_ORDER).toEqual([
+      'leave',
+      'business-trip',
+      'travel-expense',
+      'overtime',
+      'regularization',
+      'resignation',
+      'expense',
+    ])
+  })
+
+  it('普通费用报销的标题不拼「起止 ~ 时长」（它没有时段），只给费用类型与金额', () => {
+    const subject = approvalRowSubject(normalizeGeneralExpenseRow(expenseApplicationSource()))
+    expect(subject).toBe('技术部员工 · 费用报销 · 办公用品 · ¥ 9,999,999,999,999,999.99')
+    // 回归防线：没有时段与时长时不能出现空区间与占位时长
+    expect(subject).not.toContain('~')
+    expect(subject).not.toContain('（—）')
+  })
+
+  it('普通费用报销行：没有时段/时长/事由（留空让右栏隐藏），预算部门与金额进额外字段，金额保留字符串精度', () => {
+    const row = normalizeGeneralExpenseRow(expenseApplicationSource())
+    expect(row.businessLabel).toBe('费用报销')
+    expect(row.typeFieldLabel).toBe('费用类型')
+    expect(row.typeLabel).toBe('办公用品')
+    expect(row.startTime).toBe('')
+    expect(row.endTime).toBe('')
+    expect(row.durationHours).toBe(0)
+    expect(row.reason).toBe('')
+    expect(row.extraFields).toEqual([
+      { label: '预算部门', value: '技术部' },
+      // 16 位整数 + 两位小数：**不能**经过 parseFloat（会丢精度），原样加千分位
+      { label: '报销金额', value: '¥ 9,999,999,999,999,999.99' },
+    ])
+  })
+
+  it('金额格式化：只在整数部分加千分位，小数与号位原样保留；空值给占位符', () => {
+    expect(formatAmountString('128.5')).toBe('¥ 128.5')
+    expect(formatAmountString('1000000.00')).toBe('¥ 1,000,000.00')
+    expect(formatAmountString('0.01')).toBe('¥ 0.01')
+    expect(formatAmountString('')).toBe('—')
+    expect(formatAmountString(null)).toBe('—')
+    // 非法格式不猜不截断，原样回显
+    expect(formatAmountString('1e3')).toBe('1e3')
+  })
+
+  it('普通费用报销已办行：时间键取办理时间；详情取 application.currentNode', () => {
+    const done = normalizeGeneralExpenseDoneRow({
+      application: expenseApplicationSource({ status: 'APPROVED' }),
+      taskId: 'T-77',
+      action: 'APPROVE',
+      handledAt: '2026-11-24T10:30:00+08:00',
+      comment: '同意',
+    })
+    expect(done.key).toBe('expense:61:T-77')
+    expect(done.timeKey).toBe('2026-11-24T10:30:00+08:00')
+    expect(done.action).toBe('APPROVE')
+
+    const detail = normalizeGeneralExpenseDetail({
+      application: expenseApplicationSource(),
+      history: [
+        {
+          action: 'TRANSFER',
+          actorName: '技术部负责人',
+          nodeName: '直属负责人审批',
+          occurredAt: '2026-11-24T10:00:00+08:00',
+          comment: '改由他人处理',
+          targetEmployeeId: '9',
+          targetEmployeeName: '人事部负责人',
+          taskKind: 'BUSINESS',
+        },
+      ],
+      currentTaskId: 'T-78',
+      allowedActions: ['TRANSFER', 'ADD_SIGN_BEFORE'],
+    })
+    expect(detail.currentTaskId).toBe('T-78')
+    expect(detail.allowedActions).toEqual(['TRANSFER', 'ADD_SIGN_BEFORE'])
+    expect(detail.currentNode?.nodeName).toBe('技术部负责人')
+    // 扩展动作的目标人要能传到时间线上（否则看不出转办给了谁）
+    expect(detail.history[0].targetEmployeeName).toBe('人事部负责人')
+    expect(detail.history[0].taskKind).toBe('BUSINESS')
+  })
+
+  it('业务声明顺序固定为 请假 → 出差 → 差旅报销 → 加班 → 转正 → 离职（并列时的先后依据）', () => {
+    // 兼容旧断言名：人事三类仍追加在原有三类之后
+    expect(APPROVAL_BUSINESS_ORDER.slice(0, 6)).toEqual([
       'leave',
       'business-trip',
       'travel-expense',

@@ -15,7 +15,7 @@
  */
 import { computed } from 'vue'
 import type { ApprovalDetail, ApprovalNode, ApprovalRow } from '../../utils/approval-merge'
-import { FLOW_ENDED_LABEL, formatDuration, historyActionLabel, wireToDisplay } from '../../utils/leave'
+import { FLOW_ENDED_LABEL, formatDuration, handledActionTagColor, historyActionLabel, wireToDisplay } from '../../utils/leave'
 import { leaveV1StatusOf } from '../../theme'
 import LeaveProcessTimeline from './LeaveProcessTimeline.vue'
 
@@ -33,6 +33,11 @@ const props = defineProps<{
   canApprove: boolean
   canReject: boolean
   canWithdraw: boolean
+  /** 通用审批扩展动作（2026-11-24）：同样只以服务端 allowedActions 为准 */
+  canTransfer: boolean
+  canAddSignBefore: boolean
+  canAddSignAfter: boolean
+  canReturnPrevious: boolean
 }>()
 
 const emit = defineEmits<{
@@ -40,6 +45,10 @@ const emit = defineEmits<{
   reject: []
   withdraw: []
   refresh: []
+  transfer: []
+  addSignBefore: []
+  addSignAfter: []
+  returnPrevious: []
 }>()
 
 const statusMeta = computed(() => (props.row ? leaveV1StatusOf(props.row.status) : null))
@@ -85,7 +94,14 @@ const progressSummary = computed(() => {
   return node ? `已完成 ${doneCount} 个节点 · 当前：${node.nodeName}` : `已完成 ${doneCount} 个节点 · 流程已结束`
 })
 
-const hasActions = computed(() => props.canApprove || props.canReject || props.canWithdraw)
+/** 是否有任一扩展动作可执行（四个动作只在服务端允许时出现） */
+const hasOperations = computed(
+  () => props.canTransfer || props.canAddSignBefore || props.canAddSignAfter || props.canReturnPrevious,
+)
+
+const hasActions = computed(
+  () => props.canApprove || props.canReject || props.canWithdraw || hasOperations.value,
+)
 
 const actionHint = computed(() =>
   props.detail
@@ -170,7 +186,7 @@ const footHint = computed(() => {
               </a-descriptions-item>
               <a-descriptions-item v-if="row.taskId" label="任务编号">{{ row.taskId }}</a-descriptions-item>
               <a-descriptions-item v-if="isHandled" label="我的办理">
-                <a-tag :color="row.action === 'APPROVE' ? 'success' : 'error'">
+                <a-tag :color="handledActionTagColor(row.action)">
                   {{ handledLabel }}
                 </a-tag>
                 <span class="oa-detail__handled-at">{{ wireToDisplay(row.handledAt ?? '') }}</span>
@@ -221,6 +237,27 @@ const footHint = computed(() => {
       <a-space v-if="row && hasActions">
         <a-button v-if="canApprove" type="primary" @click="emit('approve')">同意</a-button>
         <a-button v-if="canReject" danger @click="emit('reject')">驳回</a-button>
+        <!--
+          四个扩展动作收进「更多操作」：底栏同时出现七个按钮会失焦。
+          每一项都只按服务端 allowedActions 出现（转办/加签受每节点每轮额度限制，回退要求存在上一业务节点）。
+        -->
+        <a-dropdown v-if="hasOperations" placement="topRight">
+          <a-button>更多操作 <DownOutlined /></a-button>
+          <template #overlay>
+            <a-menu>
+              <a-menu-item v-if="canTransfer" key="transfer" @click="emit('transfer')">转办</a-menu-item>
+              <a-menu-item v-if="canAddSignBefore" key="add-sign-before" @click="emit('addSignBefore')">
+                前加签
+              </a-menu-item>
+              <a-menu-item v-if="canAddSignAfter" key="add-sign-after" @click="emit('addSignAfter')">
+                后加签
+              </a-menu-item>
+              <a-menu-item v-if="canReturnPrevious" key="return-previous" @click="emit('returnPrevious')">
+                回退
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
         <a-button v-if="canWithdraw" danger @click="emit('withdraw')">撤回申请</a-button>
       </a-space>
     </footer>
