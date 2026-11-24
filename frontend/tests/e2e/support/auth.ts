@@ -83,8 +83,15 @@ function unauthenticated() {
  * @param options.notificationStubs 是否注册通知接口的兜底替身（默认 true）。
  *   本函数注册的 route 遵循 Playwright「后注册优先」，所以**先**注册了自己通知替身的 spec
  *   必须传 false，否则自己的替身会被这里的空响应覆盖。
+ * @param options.approvalTodoStubs 是否注册七个审批来源「待我审批」的兜底替身（默认 true）。
+ *   工作台「待办事项」卡片会同时请求七个来源；任何会登录的用例都会经过工作台，
+ *   不兜底就会有未拦截的请求打到真实后端并返回 401，触发全局登出、破坏该用例。
+ *   要真待办数据的 spec 在自己的 `beforeEach` 里**之后**注册即可覆盖（后注册优先）。
  */
-export async function stubAuthBackend(page: Page, options: { notificationStubs?: boolean } = {}) {
+export async function stubAuthBackend(
+  page: Page,
+  options: { notificationStubs?: boolean; approvalTodoStubs?: boolean } = {},
+) {
   let signedIn: CurrentUser | null = null
 
   await page.route(AUTH_URLS.login, (route) => {
@@ -134,6 +141,34 @@ export async function stubAuthBackend(page: Page, options: { notificationStubs?:
       route.fulfill(notificationBody({ page: 1, size: 20, total: 0, records: [] })))
     await page.route(/\/api\/v1\/notifications\/unread-count$/, (route) =>
       route.fulfill(notificationBody({ unreadCount: 0 })))
+  }
+
+  /**
+   * 七个审批来源的「待我审批」兜底替身：工作台「待办事项」卡片会一次性请求七个来源，
+   * 而所有用例登录后都会经过工作台（`loginAs` 等 `#/dashboard`），不兜底就是七个
+   * 未拦截请求轮流打真实后端 → 401 → 全局登出。要真待办的 spec 在之后注册 route 覆盖即可。
+   */
+  if (options.approvalTodoStubs !== false) {
+    const pageBody = {
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        code: 'OK',
+        message: '成功',
+        data: { page: 1, size: 20, total: 0, records: [] },
+        traceId: 't',
+      }),
+    }
+    const emptyTodoSources = [
+      /\/api\/v1\/approval-tasks(\?|$)/,
+      /\/api\/v1\/business-trips\/todo(\?|$)/,
+      /\/api\/v1\/travel-expenses\/todo(\?|$)/,
+      /\/api\/v1\/staff-applications\/[^/]+\/todo(\?|$)/,
+      /\/api\/v1\/expense-applications\/todo(\?|$)/,
+    ]
+    for (const url of emptyTodoSources) {
+      await page.route(url, (route) => route.fulfill(pageBody))
+    }
   }
 }
 

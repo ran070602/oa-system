@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * 审批中心（`/approvals/todo` · `/approvals/mine` · `/approvals/done` 三条真实路由共用本组件）。
  *
@@ -23,38 +23,25 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
 import type { TablePaginationConfig } from 'ant-design-vue'
+import { fetchApprovalSource } from '../../utils/approval-sources'
+import type { ApprovalSourceTab } from '../../utils/approval-sources'
 import LeaveActionModal from './LeaveActionModal.vue'
 import LeaveTaskCard from './LeaveTaskCard.vue'
 import LeaveDetailPane from './LeaveDetailPane.vue'
 import {
   completeApprovalTask,
   getLeaveDetail,
-  getMyDoneTasks,
-  getMyLeaveApplications,
-  getMyTodoTasks,
   withdrawLeaveApplication,
 } from '../../api/leave'
 import {
   completeBusinessTripTask,
   completeTravelExpenseTask,
   getBusinessTripDetail,
-  getBusinessTripDone,
-  getBusinessTripTodo,
-  getMyBusinessTrips,
-  getMyTravelExpenses,
   getTravelExpenseDetail,
-  getTravelExpenseDone,
-  getTravelExpenseTodo,
   withdrawBusinessTrip,
   withdrawTravelExpense,
 } from '../../api/travel'
 import type {
-  ExpenseDetail,
-  ExpenseDonePage,
-  ExpensePage,
-  TripDetail,
-  TripDonePage,
-  TripPage,
 } from '../../types/travel'
 import type { PageResult } from '../../types/api'
 import type { LeaveDoneItem, LeaveSummary, LeaveTodoItem } from '../../types/leave'
@@ -63,18 +50,12 @@ import type { ExpenseApplicationDone, ExpenseApplicationSummary } from '../../ty
 import type { OperationBusinessType, OperationKind } from '../../types/approval-operation'
 import {
   completeStaffTask,
-  getMyStaffApplications,
   getStaffApplicationDetail,
-  getStaffDoneTasks,
-  getStaffTodoTasks,
   withdrawStaffApplication,
 } from '../../api/staff-application'
 import {
   completeExpenseTask,
-  getExpenseDone,
   getExpenseDetail,
-  getExpenseTodo,
-  getMyExpenseApplications,
   withdrawExpenseApplication,
 } from '../../api/expense'
 import { addSignTask, returnPreviousTask, transferTask } from '../../api/approval-operations'
@@ -87,19 +68,10 @@ import {
   approvalRowSubject,
   isStaffBusiness,
   normalizeExpenseDetail,
-  normalizeExpenseDoneRow,
-  normalizeExpenseRow,
   normalizeGeneralExpenseDetail,
-  normalizeGeneralExpenseDoneRow,
-  normalizeGeneralExpenseRow,
   normalizeLeaveDetail,
-  normalizeLeaveRow,
   normalizeStaffDetail,
-  normalizeStaffDoneRow,
-  normalizeStaffRow,
   normalizeTripDetail,
-  normalizeTripDoneRow,
-  normalizeTripRow,
   sliceApprovalPage,
 } from '../../utils/approval-merge'
 import type { ApprovalBusiness, ApprovalDetail, ApprovalRow } from '../../utils/approval-merge'
@@ -154,121 +126,6 @@ const rowKeyOf = (row: Row) => row.key
  */
 const sourceNotices = ref<string[]>([])
 
-/** 后端单次分页上限（size ≤ 100），超过要翻页累加 */
-const MAX_SOURCE_PAGE_SIZE = 100
-
-interface SourcePage<T> {
-  records: T[]
-  total: number
-}
-
-/**
- * 从**单个来源**取前 `need` 条。
- *
- * 归并要拿到全局前 `need` 条，只需要每个来源各取自己前 `need` 条
- * （不在自己那类前 N 名的记录不可能进入全局前 N 名），所以 `need ≤ 100` 时**一次请求就够**。
- * 只有超过后端单次上限（size ≤ 100）时才按 100 一页累加。
- */
-async function fetchSourceRows<T>(
-  fetchPage: (page: number, size: number) => Promise<SourcePage<T>>,
-  need: number,
-): Promise<SourcePage<T>> {
-  if (need <= MAX_SOURCE_PAGE_SIZE) {
-    const result = await fetchPage(1, need)
-    return { records: (result.records ?? []).slice(0, need), total: result.total ?? 0 }
-  }
-
-  const records: T[] = []
-  let total = 0
-  let page = 1
-  for (;;) {
-    const size = Math.min(need - records.length, MAX_SOURCE_PAGE_SIZE)
-    if (size <= 0) break
-    const result = await fetchPage(page, size)
-    total = result.total ?? 0
-    const pageRecords = result.records ?? []
-    records.push(...pageRecords)
-    if (!pageRecords.length || records.length >= need || records.length >= total) break
-    page += 1
-  }
-  return { records: records.slice(0, need), total }
-}
-
-/** 按「业务 × 页签」取数并归一。抛错由调用方按来源分别兜住 */
-async function fetchSource(business: ApprovalBusiness, tab: TabKey, need: number): Promise<SourcePage<Row>> {
-  if (business === 'leave') {
-    if (tab === 'todo') {
-      const r = await fetchSourceRows<LeaveTodoItem>((page, size) => getMyTodoTasks({ page, size }), need)
-      return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
-    }
-    if (tab === 'done') {
-      const r = await fetchSourceRows<LeaveDoneItem>((page, size) => getMyDoneTasks({ page, size }), need)
-      return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
-    }
-    const r = await fetchSourceRows<LeaveSummary>((page, size) => getMyLeaveApplications({ page, size }), need)
-    return { records: r.records.map((row) => normalizeLeaveRow(row, leaveTypeLabel)), total: r.total }
-  }
-
-  /*
-   * 人事三类（加班 / 转正 / 离职）共用后端 `/staff-applications/{type}`：
-   * 这里按业务名直接当 `{type}` 用（两者的取值集合一致），不必再维护一张映射表。
-   */
-  if (isStaffBusiness(business)) {
-    const type = business as StaffApplicationType
-    if (tab === 'todo') {
-      const r = await fetchSourceRows<StaffSummary>((page, size) => getStaffTodoTasks(type, { page, size }), need)
-      return { records: r.records.map((row) => normalizeStaffRow(row, business)), total: r.total }
-    }
-    if (tab === 'done') {
-      const r = await fetchSourceRows<StaffDoneItem>((page, size) => getStaffDoneTasks(type, { page, size }), need)
-      return { records: r.records.map((row) => normalizeStaffDoneRow(row, business)), total: r.total }
-    }
-    const r = await fetchSourceRows<StaffSummary>((page, size) => getMyStaffApplications(type, { page, size }), need)
-    return { records: r.records.map((row) => normalizeStaffRow(row, business)), total: r.total }
-  }
-
-  /* 普通费用报销（`/expense-applications`）：与差旅报销是两套端点与数据表 */
-  if (business === 'expense') {
-    if (tab === 'todo') {
-      const r = await fetchSourceRows<ExpenseApplicationSummary>((page, size) => getExpenseTodo({ page, size }), need)
-      return { records: r.records.map(normalizeGeneralExpenseRow), total: r.total }
-    }
-    if (tab === 'done') {
-      const r = await fetchSourceRows<ExpenseApplicationDone>((page, size) => getExpenseDone({ page, size }), need)
-      return { records: r.records.map(normalizeGeneralExpenseDoneRow), total: r.total }
-    }
-    const r = await fetchSourceRows<ExpenseApplicationSummary>(
-      (page, size) => getMyExpenseApplications({ page, size }),
-      need,
-    )
-    return { records: r.records.map(normalizeGeneralExpenseRow), total: r.total }
-  }
-
-  if (business === 'business-trip') {
-    if (tab === 'todo') {
-      const r = await fetchSourceRows<TripPage['records'][number]>((page, size) => getBusinessTripTodo({ page, size }), need)
-      return { records: r.records.map((row) => normalizeTripRow(row, tripTypeLabel)), total: r.total }
-    }
-    if (tab === 'done') {
-      const r = await fetchSourceRows<TripDonePage['records'][number]>((page, size) => getBusinessTripDone({ page, size }), need)
-      return { records: r.records.map((row) => normalizeTripDoneRow(row, tripTypeLabel)), total: r.total }
-    }
-    const r = await fetchSourceRows<TripPage['records'][number]>((page, size) => getMyBusinessTrips({ page, size }), need)
-    return { records: r.records.map((row) => normalizeTripRow(row, tripTypeLabel)), total: r.total }
-  }
-
-  if (tab === 'todo') {
-    const r = await fetchSourceRows<ExpensePage['records'][number]>((page, size) => getTravelExpenseTodo({ page, size }), need)
-    return { records: r.records.map((row) => normalizeExpenseRow(row, tripTypeLabel)), total: r.total }
-  }
-  if (tab === 'done') {
-    const r = await fetchSourceRows<ExpenseDonePage['records'][number]>((page, size) => getTravelExpenseDone({ page, size }), need)
-    return { records: r.records.map((row) => normalizeExpenseDoneRow(row, tripTypeLabel)), total: r.total }
-  }
-  const r = await fetchSourceRows<ExpensePage['records'][number]>((page, size) => getMyTravelExpenses({ page, size }), need)
-  return { records: r.records.map((row) => normalizeExpenseRow(row, tripTypeLabel)), total: r.total }
-}
-
 async function load() {
   const seq = ++requestSeq
   loading.value = true
@@ -286,7 +143,7 @@ async function load() {
     const settled = await Promise.all(
       APPROVAL_BUSINESS_ORDER.map(async (business) => {
         try {
-          const result = await fetchSource(business, activeTabKey.value, need)
+          const result = await fetchApprovalSource(business, activeTabKey.value as ApprovalSourceTab, need)
           return { business, rows: result.records, total: result.total, error: null as LeaveErrorInfo | null }
         } catch (error) {
           return { business, rows: [] as Row[], total: 0, error: classifyBusinessError(business, error) }

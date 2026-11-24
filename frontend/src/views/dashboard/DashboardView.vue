@@ -8,25 +8,23 @@
  * 用户已确认**不保留**顶部统计卡与「我的日程」面板，所以本页没有 `.oa-stat` 节点。
  *
  * ## 数据来源与页面四态（本页特殊之处，改动前请先读）
- * **本页仍有演示数据**：快捷入口的描述文案、待办事项、考勤信息都取自下方
- * 「演示数据」常量，所以页面顶部保留 `<OaDemoNotice />` 整体提示 ——
- * 产品要求演示数据不得冒充真实业务数据。
- * **唯一的例外是「我的消息」卡片**：通知中心（`/notifications`）上线后，它改为
- * 调用 `GET /v1/notifications`（`getNotifications({ page: 1, size: 3 })`）取真实通知，
- * 因此这张卡是真实数据、不适用那层演示提示。真实接口带来一个约束：e2e 里必须替身
- * 通知接口，否则未被拦截的请求会打到真实后端并返回 401，触发全局登出、破坏其它用例
- * （见 `tests/e2e/dashboard.spec.ts` 的 `test.beforeEach`）。
+ * **「待办事项」与「我的消息」都是真实数据**：
+ * - 待办事项：七个业务来源的「待我审批」经 `utils/approval-sources.ts` 取数归并（与审批中心同一套口径），
+ *   只显示全局最新 5 条，标题里给七来源的总条数；单个来源失败时如实提示「可能不完整」；
+ * - 我的消息：`GET /v1/notifications`（`getNotifications({ page: 1, size: 3 })`）。
+ * 真实接口带来一个约束：e2e 里**必须**替身这两个接口，否则未被拦截的请求会打到真实后端并返回 401，
+ * 触发全局登出、破坏其它用例（见 `tests/e2e/dashboard.spec.ts` 的 `test.beforeEach`）。
+ *
+ * **仅「考勤信息」仍是演示数据**（打卡与排班的后端接口尚未提供），因此页面顶部保留
+ * `<OaDemoNotice />`，其文案已收窄到只说明考勤 —— 产品要求演示数据不得冒充真实业务数据。
+ *
  * 由此决定 `frontend/AGENTS.md` 第 6 节四态在本页的落地方式：
- * - **加载中**：`loading` 恒为 false（其余区块没有请求）—— 那个 `<a-spin>` 包裹是给
- *   将来其它区块接入接口预留的；「我的消息」卡片自己用 `messagesLoading` 渲染骨架屏，
- *   与页级 spin 无关。
- * - **异常**：只有「我的消息」卡片会失败：卡内提示原因 + `#action` 里的「重试」按钮，
- *   不吞错、不用 `console.log`；其余区块没有请求，因而没有失败分支。
- * - **空数据**：待办 / 考勤为空（把对应常量改成 `[]` / `null`）时渲染 `<a-empty>`；
- *   「我的消息」按接口返回渲染 `<a-empty>`；演示数据非空，所以默认看到的是内容而非空态。
- *   加载中与空态互斥（先判 loading，再判空）。
- * - **权限不足**：路由 `meta.requiresAuth` 由守卫保证登录可见；通知列表只返回当前
- *   登录账号的数据（接收人取自会话），页面内没有需要按角色隐藏的危险操作，因此不额外渲染权限提示。
+ * - **加载中**：待办卡用 `todosLoading`、消息卡用 `messagesLoading` 各自渲染，互不影响。
+ * - **异常**：两张卡各自失败各自提示原因 + 「重试」，不吞错、不用 `console.log`。
+ * - **空数据**：待办 / 消息按接口返回渲染 `<a-empty>`（待办还区分「部分来源失败」）。
+ *   加载中与空态互斥（先判 loading，再判空）。考勤为 `null` 时空态。
+ * - **权限不足**：路由 `meta.requiresAuth` 由守卫保证登录可见；待办与通知都只返回当前
+ *   登录账号的数据（办理人 / 接收人取自会话），页面内没有需要按角色隐藏的危险操作，因此不额外渲染权限提示。
  */
 import { computed, onMounted, ref } from 'vue'
 import type { Component } from 'vue'
@@ -46,64 +44,66 @@ import { getNotifications } from '../../api/notifications'
 import { ApiError } from '../../api/http'
 import type { NotificationItem } from '../../types/notification'
 import { formatNotificationTime } from '../../utils/notification'
+import { approvalRowSubject } from '../../utils/approval-merge'
+import type { ApprovalRow } from '../../utils/approval-merge'
+import { fetchPendingApprovalTodos } from '../../utils/approval-sources'
+import { wireToDisplay } from '../../utils/leave'
+import { approvalStatusOf } from '../../theme'
 
 const router = useRouter()
 
-/** 其余区块没有请求 → 恒为 false；保留此处是为了它们接入接口后无需调整模板 */
-const loading = ref(false)
-
 /* ---------------------------------------------------------------------------
- * 演示数据（写死在页面内；只有待办事项与考勤信息还用它，「我的消息」已改真实接口）
+ * 待办事项（**真实接口**：七个业务来源的「待我审批」归并）
  * ------------------------------------------------------------------------- */
 
-/** 待办业务类型的色档：取 Ant Design Vue 的预设状态色，其色值即主题语义色 */
-type TodoTagColor = 'warning' | 'processing' | 'default'
+/**
+ * 卡片只显示全局最新 5 条（跨业务归并后的前 5 条），另显示七来源的待办总数。
+ * 取数与归并口径与审批中心**共用** `utils/approval-sources.ts`：
+ * 同一套七分支若在这里再写一遍，新增业务时必然漏改一处。
+ */
+const TODO_PAGE_SIZE = 5
 
-interface TodoApproval {
-  id: number
-  /** 业务类型，同时作为行首标签文案 */
-  type: string
-  tagColor: TodoTagColor
-  /** 标题：申请人 + 事由 / 行程摘要 */
-  title: string
-  /** 摘要：时间区间、金额、凭证数等 */
-  summary: string
-  /** 提交时间（含「提交」字样，与设计稿一致） */
-  submittedAt: string
-  /** 当前审批节点 */
-  node: string
+const todoRows = ref<ApprovalRow[]>([])
+const todoTotal = ref(0)
+/** 取数失败的业务来源数：>0 时如实说明「可能不完整」，不静默当成「没有待办」 */
+const todoFailed = ref(0)
+const todosLoading = ref(false)
+const todosError = ref('')
+
+const todosErrorText = computed(() =>
+  todosError.value ? `待办加载失败：${todosError.value}。请检查网络后点击「重试」。` : '',
+)
+const todosPartialText = computed(() =>
+  todoFailed.value > 0 ? `有 ${todoFailed.value} 个业务来源未取到，下面列出的待办可能不完整。` : '',
+)
+
+/** 取跨业务待办前 N 条。失败不吞错：原因留在卡片里，由用户点「重试」重跑 */
+async function loadTodos() {
+  todosLoading.value = true
+  todosError.value = ''
+  try {
+    const result = await fetchPendingApprovalTodos(TODO_PAGE_SIZE)
+    todoRows.value = result.rows
+    todoTotal.value = result.total
+    todoFailed.value = result.failed
+  } catch (error) {
+    todoRows.value = []
+    todoTotal.value = 0
+    todoFailed.value = 0
+    todosError.value = error instanceof ApiError ? error.message : '请求失败，请稍后重试'
+  } finally {
+    todosLoading.value = false
+  }
 }
 
-/** 演示数据：待我审批的待办（3 条） */
-const demoTodos: TodoApproval[] = [
-  {
-    id: 1,
-    type: '请假',
-    tagColor: 'warning',
-    title: '陈明 · 年假 · 2026-11-18 09:00 ~ 11-21 18:00',
-    summary: '赴上海参加客户现场需求评审，需请假 3 天 9 小时',
-    submittedAt: '2026-11-16 10:24 提交',
-    node: '一级审批',
-  },
-  {
-    id: 2,
-    type: '出差',
-    tagColor: 'processing',
-    title: '林工 · 客户拜访 · 上海 → 杭州',
-    summary: '2026-11-20 09:00 ~ 11-22 18:00 · 预计金额 ¥2,400.00',
-    submittedAt: '2026-11-16 09:12 提交',
-    node: '一级审批',
-  },
-  {
-    id: 3,
-    type: '差旅报销',
-    tagColor: 'default',
-    title: '王芳 · 项目实施 · 2026-11-02 09:00 ~ 11-05 18:00',
-    summary: '报销金额 ¥1,666.50 · 凭证 3 个',
-    submittedAt: '2026-11-15 17:40 提交',
-    node: '一级审批',
-  },
-]
+/** 行的摘要：只用归一化行里**真实存在**的字段，没有就明确留空（不编造行程或金额） */
+function todoSummary(row: ApprovalRow): string {
+  const parts: string[] = []
+  if (row.startTime && row.endTime) parts.push(`${wireToDisplay(row.startTime)} ~ ${wireToDisplay(row.endTime)}`)
+  if (row.reason) parts.push(row.reason)
+  for (const field of row.extraFields ?? []) parts.push(`${field.label} ${field.value}`)
+  return parts.join(' · ')
+}
 
 interface AttendanceRecord {
   /** 今日考勤状态，例如「正常」 */
@@ -170,6 +170,7 @@ async function loadMessages() {
 }
 
 onMounted(() => {
+  void loadTodos()
   void loadMessages()
 })
 
@@ -188,15 +189,16 @@ interface ShortcutItem {
    * 「我的任务」与「写日报」已随任务协同上线（分别指向协作任务与工作日报）。
    */
   target?: string
+  /** 角标数字（真实待办条数）；0 或缺省不渲染角标 */
+  badgeCount?: number
 }
 
 /**
- * 快捷入口。待办条数只用于「待办事项」标题里的合计（取自下方演示数据）。
- * **不给「审批中心」卡片加角标**：那个数字来自演示数据，不是真实的待我审批数，
- * 显示成角标等于报了一个假数字。真实角标等本页接入后端接口后再加，
- * `OaShortcutCard` 的角标能力保留着。
+ * 快捷入口。改 computed 是因为「审批中心」的角标要显示**真实的**待办条数：
+ * 数字来自 `loadTodos()` 的七来源归并结果（`todoTotal`），取数失败或部分失败时为 0，
+ * 不会拿演示数字充当真实待办数。
  */
-const shortcutItems: ShortcutItem[] = [
+const shortcutItems = computed<ShortcutItem[]>(() => [
   {
     key: 'tasks',
     name: '我的任务',
@@ -212,6 +214,7 @@ const shortcutItems: ShortcutItem[] = [
     icon: AuditOutlined,
     tone: 'brand',
     target: '/approvals/todo',
+    badgeCount: todosError.value ? 0 : todoTotal.value,
   },
   {
     key: 'daily',
@@ -229,7 +232,7 @@ const shortcutItems: ShortcutItem[] = [
     tone: 'warning',
     target: '/profile',
   },
-]
+])
 
 /**
  * 快捷入口点击：本项目四个入口都已接通（都有 `target`），
@@ -272,10 +275,9 @@ function goNotifications() {
 <template>
   <div class="dashboard">
 
-    <OaDemoNotice text="除「我的消息」外，本页其余区块为演示数据，对应的后端接口尚未提供，不代表真实业务数据。" />
+    <OaDemoNotice text="本页「考勤信息」仍为演示数据（打卡与排班的后端接口尚未提供）；「待办事项」与「我的消息」都来自真实接口。" />
 
-    <a-spin :spinning="loading">
-      <div class="dashboard__body">
+    <div class="dashboard__body">
         <section class="dashboard__shortcuts" aria-label="快捷入口">
           <OaShortcutCard
             v-for="item in shortcutItems"
@@ -285,38 +287,54 @@ function goNotifications() {
             :icon="item.icon"
             :tone="item.tone"
             :soon="!item.target"
+            :badge-count="item.badgeCount ?? 0"
             @select="onShortcutSelect(item)"
           />
         </section>
 
-        <!-- 待办事项：行结构 = 业务类型标签 + 标题/摘要 + 提交时间 + 当前节点 + 去审批 -->
+        <!-- 待办事项：真实数据（七个业务来源的「待我审批」归并），行结构 = 状态/业务标签 + 标题 + 摘要 + 提交时间 + 当前节点 + 去审批 -->
         <a-card class="dash-block" :bordered="false">
           <template #title>
             <span class="dash-block__title">
               <UnorderedListOutlined class="dash-block__icon" />
               待办事项
-              <span class="dash-block__hint">共 {{ demoTodos.length }} 项待处理</span>
+              <span class="dash-block__hint">共 {{ todoTotal }} 项待处理</span>
             </span>
           </template>
           <template #extra>
             <a-button type="link" size="small" @click="goMyTodos">全部待办 →</a-button>
           </template>
 
-          <div v-if="demoTodos.length" class="dash-todo">
-            <div v-for="item in demoTodos" :key="item.id" class="dash-todo__row">
-              <a-tag :color="item.tagColor" class="dash-todo__type">{{ item.type }}</a-tag>
-              <div class="dash-todo__main">
-                <p class="dash-todo__title">{{ item.title }}</p>
-                <p class="dash-todo__summary">{{ item.summary }}</p>
-              </div>
-              <span class="dash-todo__time">{{ item.submittedAt }}</span>
-              <span class="dash-todo__node">{{ item.node }}</span>
-              <a-button type="link" size="small" class="dash-todo__action" @click="goApprovalsTodo">
-                去审批
-              </a-button>
-            </div>
+          <!-- 四态互斥：加载中 / 失败可重试 / 有待办 / 空 -->
+          <div v-if="todosLoading" class="dash-todo__state">
+            <a-spin size="small" />
+            <span class="dash-todo__state-text">正在加载待办…</span>
           </div>
-          <a-empty v-else description="暂无待办事项" />
+          <div v-else-if="todosError" class="dash-todo__state">
+            <a-alert type="error" show-icon :message="todosErrorText" />
+            <a-button size="small" @click="loadTodos">重试</a-button>
+          </div>
+          <template v-else>
+            <!-- 部分来源失败时如实说明，不把「取不到」当成「没有待办」 -->
+            <a-alert v-if="todosPartialText" type="warning" show-icon :message="todosPartialText" class="dash-todo__partial" />
+            <div v-if="todoRows.length" class="dash-todo">
+              <div v-for="row in todoRows" :key="row.key" class="dash-todo__row">
+                <a-tag :color="approvalStatusOf(row.status).color" class="dash-todo__type">
+                  {{ row.businessLabel }}
+                </a-tag>
+                <div class="dash-todo__main">
+                  <p class="dash-todo__title">{{ approvalRowSubject(row) }}</p>
+                  <p class="dash-todo__summary">{{ todoSummary(row) }}</p>
+                </div>
+                <span class="dash-todo__time">{{ wireToDisplay(row.submittedAt) }} 提交</span>
+                <span class="dash-todo__node">{{ row.currentNode?.nodeName || '节点未返回' }}</span>
+                <a-button type="link" size="small" class="dash-todo__action" @click="goApprovalsTodo">
+                  去审批
+                </a-button>
+              </div>
+            </div>
+            <a-empty v-else description="暂无待办事项" />
+          </template>
         </a-card>
 
         <!-- 底部两栏：两张卡片必须等高，靠 grid 的 align-items: stretch 实现，不写死像素高度 -->
@@ -403,7 +421,6 @@ function goNotifications() {
           </a-card>
         </section>
       </div>
-    </a-spin>
   </div>
 </template>
 
@@ -487,6 +504,24 @@ function goNotifications() {
 .dash-todo {
   display: flex;
   flex-direction: column;
+}
+
+/* 加载中 / 失败态：与列表互斥，垂直留白让卡片高度不跳 */
+.dash-todo__state {
+  display: flex;
+  align-items: center;
+  gap: var(--oa-space-sm);
+  padding: 18px 4px;
+}
+
+.dash-todo__state-text {
+  color: var(--oa-text-secondary);
+  font-size: var(--oa-font-small);
+}
+
+/* 部分来源失败时的提示条：紧贴列表上方，不抢列表的视觉重心 */
+.dash-todo__partial {
+  margin-bottom: var(--oa-space-sm);
 }
 
 /* 列宽写死（标签 / 标题 / 提交时间 / 当前节点 / 操作），长标题靠省略号收敛，不被内容撑变形 */

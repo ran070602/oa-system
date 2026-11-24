@@ -8,18 +8,21 @@ import { loginAs, stubAuthBackend } from './support/auth'
  * 1. 顺序：快捷入口（4 个）→ 待办事项 → 考勤信息 + 我的消息（顶部 hero 卡片已整站删除）；
  * 2. **删除**顶部统计卡与「我的日程」面板（用户明确「不保留」）；
  * 3. 四个快捷入口都已接通：我的任务 → /collab/tasks、审批中心 → /approvals/todo、
- *    写日报 → /collab/reports、个人中心 → /profile；快捷入口**不带角标** ——
- *    早前那个红点数字来自本页演示数据，属于假数字，已去掉；
+ *    写日报 → /collab/reports、个人中心 → /profile；「审批中心」的角标显示**真实**待办条数
+ *    （七来源归并后的 total，取数失败时为 0 不渲染）；
  * 4. 底部「考勤信息」与「我的消息」两张卡片**等高**；
  * 5. 「待办事项」的「全部待办 →」进任务协同的「我的待办」（/collab/todos），
  *    行内「去审批」才进审批中心 —— 审批只是待办的一个来源。
  *
  * 数据来源现状（与用例对应，改断言前先读）：
- * - 「待办事项」「考勤信息」仍是**页面内演示数据**，所以页面顶部保留 `<OaDemoNotice />`；
+ * - 「待办事项」是**真实数据**：七个业务来源的「待我审批」经 `utils/approval-sources.ts` 归并，
+ *   `test.beforeEach`（`stubAuthBackend`）已为七个来源兜底空响应 —— 工作台的这一请求
+ *   在**任何**登录用例里都会发生，不兜底就会有未拦截请求打到真实后端返回 401、触发全局登出；
+ *   要真待办的用例在本文件的 beforeEach **之后**再注册 route 覆盖即可（后注册优先）；
+ * - 「考勤信息」仍是**页面内演示数据**（打卡/排班无后端接口），页面顶部 `<OaDemoNotice />`
+ *   的文案已收窄到只说明考勤；
  * - 「我的消息」已改为真实通知接口（`getNotifications({ page: 1, size: 3 })`）：
- *   `test.beforeEach` **必须**替身 `/api/v1/notifications`，否则未替身的请求会打到真实
- *   后端返回 401，触发全局登出，把这个文件里其它用例一起弄坏（加载失败 → 重试的用例
- *   再单独覆盖该 route）；
+ *   `test.beforeEach` **必须**替身 `/api/v1/notifications`（理由同上）；
  * - 通知行按契约**不可跳转**，唯一入口是卡片右上角「全部消息 →」→ `/notifications`。
  *
  * 定位注意：侧栏菜单与顶栏用户下拉里也有「审批中心 / 个人中心」同名文本，
@@ -175,20 +178,64 @@ test('工作台：个人中心快捷入口跳到 /profile', async ({ page }) => 
   await expect(page).toHaveURL((url) => url.pathname === '/profile')
 })
 
-test('工作台：快捷入口不带演示数据角标（没有假红点）', async ({ page }) => {
-  await login(page)
-  await page.waitForTimeout(400)
+/** 待办卡的真实数据来源：一条请假待办（字段按 `/api/v1/approval-tasks` 契约） */
+function leaveTodoRow() {
+  return {
+    applicationId: '9001',
+    businessType: 'leave',
+    leaveType: 'ANNUAL',
+    applicantId: '3',
+    applicantName: '技术部员工',
+    departmentName: '技术部',
+    startTime: '2026-12-01T09:00:00+08:00',
+    endTime: '2026-12-01T18:00:00+08:00',
+    durationHours: 9,
+    reason: '接口返回的真实事由',
+    status: 'PENDING',
+    submittedAt: '2026-11-24T09:00:00+08:00',
+    currentNode: { nodeKey: 'firstApproval', nodeName: '一级审批', assigneeName: '技术部负责人' },
+    allowedActions: ['APPROVE', 'REJECT'],
+    taskId: 'TASK-9001',
+    taskCreatedAt: '2026-11-24T09:00:00+08:00',
+  }
+}
 
-  // 早前「审批中心」卡片上的红点数字取自本页演示数据，不是真实待我审批数，已去掉
+test('工作台：待办事项来自真实接口（不是写死的演示数据），角标显示真实条数', async ({ page }) => {
+  /*
+   * 待办 = 七个来源「待我审批」归并后的前 5 条。这里只让**请假**来源返回一条真数据，
+   * 其余来源走 beforeEach 兜底的空响应：
+   * - 卡片必须渲染这条请假（证明数据来自接口，而不是页面里写死的文案）；
+   * - 「共 N 项待处理」与快捷入口角标都必须等于接口返回的 total。
+   */
+  await page.route(/\/api\/v1\/approval-tasks(\?|$)/, (r) =>
+    r.fulfill(ok({ page: 1, size: 20, total: 1, records: [leaveTodoRow()] })))
+
+  await login(page)
+  await expect(page.getByText('接口返回的真实事由')).toBeVisible()
+  await expect(blockTitle(page, '待办事项')).toContainText('共 1 项待处理')
+  // 角标数字来自真实 total，不是假数字
+  await expect(shortcuts(page).locator('.oa-shortcut__badge').first()).toContainText('1')
+})
+
+test('工作台：待办为空时显示空态，且快捷入口不渲染角标', async ({ page }) => {
+  await login(page)
+  await page.waitForTimeout(600)
+
+  // 七个来源都由 beforeEach 兜底为空 → 空态 + 无角标（0 不渲染）
+  await expect(page.getByText('暂无待办事项')).toBeVisible()
+  await expect(blockTitle(page, '待办事项')).toContainText('共 0 项待处理')
   await expect(shortcuts(page).locator('.ant-badge')).toHaveCount(0)
   await expect(shortcuts(page).locator('.oa-shortcut__badge')).toHaveCount(0)
 })
 
 test('工作台：「全部待办 →」进任务协同的「我的待办」，行内「去审批」仍进审批中心', async ({ page }) => {
   await page.route(TODOS, (r) => r.fulfill(ok(pageResult())))
+  // 待办卡是真实数据：给一个来源一条待办，行内「去审批」才会出现
+  await page.route(/\/api\/v1\/approval-tasks(\?|$)/, (r) =>
+    r.fulfill(ok({ page: 1, size: 20, total: 1, records: [leaveTodoRow()] })))
 
   await login(page)
-  await page.waitForTimeout(400)
+  await expect(page.getByRole('button', { name: /去审批/ }).first()).toBeVisible()
 
   // 「全部待办」是跨来源的完整列表 → 任务协同的「我的待办」（审批只是其中一个来源）
   await page.getByRole('button', { name: /全部待办/ }).click()
@@ -196,7 +243,7 @@ test('工作台：「全部待办 →」进任务协同的「我的待办」，�
 
   // 行内「去审批」的语义是办理这一条审批任务 → 仍进审批中心
   await goBySidebar(page, '工作台')
-  await page.waitForTimeout(400)
+  await expect(page.getByRole('button', { name: /去审批/ }).first()).toBeVisible()
   await page.getByRole('button', { name: /去审批/ }).first().click()
   await expect(page).toHaveURL((url) => url.pathname === '/approvals/todo')
 })
