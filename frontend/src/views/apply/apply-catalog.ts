@@ -17,10 +17,12 @@ import {
  *
  * 未接入的业务保持开发中标记；差旅报销当前仅提供草稿和附件，不提供审批。
  * 加班、转正、离职已接入 `/api/v1/staff-applications/{type}`（契约
- * `docs/api/staff-applications-v1.md`）的表单与预计审批路径，因此同样标为已接入；
+ * `docs/api/staff-applications-v1.md`）的表单与提交，因此同样标为已接入；
  * 费用报销已接入 `/api/v1/expense-applications`（契约
- * `docs/api/approval-operations-implementation.md` 的「## 费用报销」）的提交与预计路径，
+ * `docs/api/approval-operations-implementation.md` 的「## 费用报销」）的提交，
  * 同样标为已接入（注意它与差旅报销是两个端点）。
+ *
+ * 「预计审批路径」板块已于 2026-11-24 按产品决定从各申请页移除，这里不再提预览。
  */
 
 /** 申请类型的英文短横线命名，直接用于路由 `/apply/:type` */
@@ -93,7 +95,7 @@ export const applyGroups: ApplyGroup[] = [
         name: '费用报销',
         description: '日常费用报销申请',
         icon: MoneyCollectOutlined,
-        // 已接通 `/api/v1/expense-applications` 的提交与预计路径，走独立页面
+        // 已接通 `/api/v1/expense-applications` 的提交，走独立页面
         available: true,
       },
     ],
@@ -115,7 +117,7 @@ export const applyGroups: ApplyGroup[] = [
         name: '加班',
         description: '加班申请与审批',
         icon: ClockCircleOutlined,
-        // 已接通 `/api/v1/staff-applications/overtime` 的提交与预计路径，走独立页面
+        // 已接通 `/api/v1/staff-applications/overtime` 的提交，走独立页面
         available: true,
       },
       {
@@ -123,7 +125,7 @@ export const applyGroups: ApplyGroup[] = [
         name: '转正',
         description: '试用期转正申请',
         icon: CheckCircleOutlined,
-        // 已接通 `/api/v1/staff-applications/regularization` 的提交与预计路径，走独立页面
+        // 已接通 `/api/v1/staff-applications/regularization` 的提交，走独立页面
         available: true,
       },
       {
@@ -131,7 +133,7 @@ export const applyGroups: ApplyGroup[] = [
         name: '离职',
         description: '离职申请与办理',
         icon: LogoutOutlined,
-        // 已接通 `/api/v1/staff-applications/resignation` 的提交与预计路径，走独立页面
+        // 已接通 `/api/v1/staff-applications/resignation` 的提交，走独立页面
         available: true,
       },
     ],

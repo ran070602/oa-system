@@ -68,6 +68,36 @@ async function fieldErrors(page: Page) {
   )
 }
 
+test('出差页：只填了一个字段时不飘红，点提交后才提示未填字段', async ({ page }) => {
+  await loginAs(page, 'E003')
+  await openApply(page, '出差')
+  // 只选出差类型（单选按钮，不是下拉）：城市、时间、事由都还空着
+  await page.getByText('客户拜访', { exact: true }).click()
+  await page.waitForTimeout(900)
+
+  // 字段级红字只应出现在点击「提交申请」之后：提前标红会让人以为表单坏了
+  expect(await fieldErrors(page)).toEqual([])
+
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+  const afterSubmit = await fieldErrors(page)
+  expect(afterSubmit.length).toBeGreaterThan(0)
+})
+
+test('差旅报销页：只填了一个字段时不飘红，点提交后才提示未填字段', async ({ page }) => {
+  await loginAs(page, 'E003')
+  await openApply(page, '差旅报销')
+  // 只填报销说明（其余必填项：出差类型、起止时间、金额都还空着）
+  await page.getByPlaceholder('请说明本次报销对应的行程与费用构成').fill('客户现场支持')
+  await page.waitForTimeout(900)
+
+  expect(await fieldErrors(page)).toEqual([])
+
+  // 这一页的提交按钮文案是「提交审批」（不是「提交申请」）
+  await page.getByRole('button', { name: /提交审批|提交中/ }).click()
+  const afterSubmit = await fieldErrors(page)
+  expect(afterSubmit.length).toBeGreaterThan(0)
+})
+
 /** 默认拦掉列表类请求，避免未被拦截的请求打到真实后端触发认证恢复 */
 test.beforeEach(async ({ page }) => {
   await stubAuthBackend(page)

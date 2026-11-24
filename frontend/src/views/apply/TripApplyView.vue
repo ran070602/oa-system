@@ -12,12 +12,13 @@
  * - 审批链由后端按 2026-11 审批路径规则解析（出差：直属负责人 → 总部负责人，按员工去重），
  *   前端不参与、也不假设层级数；页面只如实说明「审批人由服务端解析」；
  * - 后端**没有**出差的 preview 端点，所以本页**不放**「预计审批路径」区块 ——
- *   宁可不显示，也不编一个假节点（请假有真实 preview，才有那一块）。
+ *   宁可不显示，也不编一个假节点（请假页那一块已按产品决定整块移除，两页现在一致）。
  *
  * 校验展示口径与请假页一致：
- * **红字只在「该字段已被交互过」或「已点过提交」之后出现**，进页面是干净的。
- * 实现方式是 `:help` / `:validate-status` 只绑定 `fieldErrors`（显式累积的错误），
- * 不用「随时求值的天真校验结果」——否则空表单在首屏就会满屏红字。
+ * **字段级红字只在点过一次「提交申请」之后出现**（`submitAttempted` 闸门），进页面是干净的。
+ * 实现方式是 `:help` / `:validate-status` 只绑定闸门后的 `fieldErrors`（显式累积的错误），
+ * 不用「随时求值的天真校验结果」——否则空表单在首屏就会满屏红字；
+ * 也不改 `a-form` 的 `validateTrigger`（默认 `change`，改掉会让提交时的整表校验失效）。
  */
 import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -95,6 +96,15 @@ const fieldErrors = ref<Record<string, string>>({})
 const submitting = ref(false)
 const receipt = ref<TripReceipt | null>(null)
 const formAlert = ref<TravelErrorInfo | null>(null)
+
+/**
+ * 字段级红字的**唯一闸门**。
+ * 只有用户点过一次「提交申请」之后才为 true；在此之前 `:help` / `:validate-status`
+ * 一律拿到 `undefined`，没碰过的字段不会飘红。
+ * 不用 `a-form` 的 `validateTrigger` 承担这件事 —— 它是 `change` 默认值，
+ * 改了会让提交时的整表校验失效。
+ */
+const submitAttempted = ref(false)
 
 /** 幂等键与其对应的表单快照：内容没变就沿用同一个 requestId */
 let requestId = buildRequestId()
@@ -244,6 +254,8 @@ function snapshot(): string {
 }
 
 async function onSubmit() {
+  // 点过提交就打开字段红字闸门（必须在 validate() 之前），未点过则一律保持干净
+  submitAttempted.value = true
   formAlert.value = null
 
   // 先把本地业务原因写进 fieldErrors，再交给 antd 校验：
@@ -299,6 +311,8 @@ async function onSubmit() {
 function resetForAnother() {
   receipt.value = null
   clearAllFieldErrors()
+  // 新的一张空表单：闸门也复位，上一笔的红字不带过来
+  submitAttempted.value = false
   formAlert.value = null
   formRef.value?.resetFields()
   Object.assign(draft, {
@@ -348,7 +362,7 @@ function resetForAnother() {
       />
 
       <a-form ref="formRef" :model="draft" :rules="rules" layout="vertical" @finish="onSubmit">
-        <a-form-item label="出差类型" name="businessType" required :help="fieldErrors.businessType" :validate-status="fieldErrors.businessType ? 'error' : undefined">
+        <a-form-item label="出差类型" name="businessType" required :help="submitAttempted ? fieldErrors.businessType : undefined" :validate-status="submitAttempted && fieldErrors.businessType ? 'error' : undefined">
           <a-radio-group
             v-model:value="draft.businessType"
             button-style="solid"
@@ -366,8 +380,8 @@ function resetForAnother() {
               label="出发城市"
               name="departureCity"
               required
-              :help="fieldErrors.departureCity"
-              :validate-status="fieldErrors.departureCity ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.departureCity : undefined"
+              :validate-status="submitAttempted && fieldErrors.departureCity ? 'error' : undefined"
             >
               <a-select
                 v-model:value="departureSelectValue"
@@ -393,8 +407,8 @@ function resetForAnother() {
               label="目的城市"
               name="destinationCity"
               required
-              :help="fieldErrors.destinationCity"
-              :validate-status="fieldErrors.destinationCity ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.destinationCity : undefined"
+              :validate-status="submitAttempted && fieldErrors.destinationCity ? 'error' : undefined"
             >
               <a-select
                 v-model:value="destinationSelectValue"
@@ -423,8 +437,8 @@ function resetForAnother() {
               label="开始时间"
               name="startValue"
               required
-              :help="fieldErrors.startTime"
-              :validate-status="fieldErrors.startTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.startTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.startTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.startValue"
@@ -444,8 +458,8 @@ function resetForAnother() {
               label="结束时间"
               name="endValue"
               required
-              :help="fieldErrors.endTime"
-              :validate-status="fieldErrors.endTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.endTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.endTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.endValue"
@@ -474,8 +488,8 @@ function resetForAnother() {
         <a-form-item
           label="预计金额"
           name="estimatedAmount"
-          :help="fieldErrors.estimatedAmount"
-          :validate-status="fieldErrors.estimatedAmount ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.estimatedAmount : undefined"
+          :validate-status="submitAttempted && fieldErrors.estimatedAmount ? 'error' : undefined"
         >
           <a-input-number
             v-model:value="draft.estimatedAmount"
@@ -492,8 +506,8 @@ function resetForAnother() {
           label="出差事由"
           name="purpose"
           required
-          :help="fieldErrors.purpose"
-          :validate-status="fieldErrors.purpose ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.purpose : undefined"
+          :validate-status="submitAttempted && fieldErrors.purpose ? 'error' : undefined"
         >
           <a-textarea
             v-model:value="draft.purpose"

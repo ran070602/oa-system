@@ -1,4 +1,4 @@
-﻿import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { loginAs, stubAuthBackend } from './support/auth'
 import { stubStaffApplicationsEmpty } from './support/staff-applications'
 import { stubExpenseApplicationsEmpty } from './support/expense-applications'
@@ -17,6 +17,8 @@ const OVERTIME_WITHDRAW = /\/api\/v1\/staff-applications\/overtime\/\d+\/withdra
 const REGULARIZATION_PREVIEW = /\/api\/v1\/staff-applications\/regularization\/preview$/
 const REGULARIZATION_SUBMIT = /\/api\/v1\/staff-applications\/regularization$/
 const REGULARIZATION_DETAIL = /\/api\/v1\/staff-applications\/regularization\/\d+$/
+// 离职页也要拦：否则「不再请求预览接口」这条断言对离职是假通过（请求会打到真实网络，计数仍为 0）
+const RESIGNATION_PREVIEW = /\/api\/v1\/staff-applications\/resignation\/preview$/
 const RESIGNATION_SUBMIT = /\/api\/v1\/staff-applications\/resignation$/
 
 const EMPTY_PAGE = { page: 1, size: 20, total: 0, records: [] }
@@ -157,34 +159,53 @@ test('加班页：空表单提交被拦下，且不发任何请求', async ({ pa
   expect(submitted).toBe(0)
 })
 
-test('加班页：预计审批路径只展示服务端返回的节点，并标注「预计」', async ({ page }) => {
-  await page.route(OVERTIME_PREVIEW, (r) =>
-    r.fulfill(ok({
-      durationHours: 3,
-      estimatedNodes: [
-        { nodeKey: 'first', nodeName: '一级审批', assigneeName: '技术部负责人' },
-        { nodeKey: 'hq', nodeName: '总部复核', assigneeName: '总部负责人' },
-      ],
-    })))
+test('加班 / 转正 / 离职：已去掉「预计审批路径」板块，也不再请求预览接口', async ({ page }) => {
+  let previewCalls = 0
+  for (const url of [OVERTIME_PREVIEW, REGULARIZATION_PREVIEW, RESIGNATION_PREVIEW]) {
+    await page.route(url, (r) => {
+      previewCalls += 1
+      return r.fulfill(ok({ durationHours: 3, estimatedNodes: [] }))
+    })
+  }
 
+  // 登录一次即可：三个申请页之间用侧栏在 SPA 内切换
   await loginAs(page, 'E003')
+  for (const name of ['加班', '转正', '离职'] as const) {
+    await openApply(page, name)
+    await page.waitForTimeout(500)
+    await expect(page.getByText('预计审批路径')).toHaveCount(0)
+    await expect(page.getByText('预计', { exact: true })).toHaveCount(0)
+  }
+  expect(previewCalls).toBe(0)
+})
+
+test('加班 / 转正 / 离职：只填了部分字段时不飘红，点提交后才提示未填字段', async ({ page }) => {
+  await loginAs(page, 'E003')
+  const red = () => page.locator('.ant-form-item-explain-error')
+
+  // 加班：只选类型，起止时间与原因还空着
   await openApply(page, '加班')
   await page.getByText('工作日', { exact: true }).click()
-  await fillPicker(page, '选择开始时间（整点）', `${day(3)} 18:00`)
-  await fillPicker(page, '选择结束时间（整点）', `${day(3)} 21:00`)
-  await page.getByPlaceholder('请说明加班原因与工作内容').fill('版本发布保障')
-  await page.waitForTimeout(1600)
+  await page.waitForTimeout(800)
+  await expect(red()).toHaveCount(0)
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+  await expect(red().first()).toBeVisible()
 
-  const preview = page.locator('.ant-form-item').filter({ hasText: '预计审批路径' }).first()
-  await expect(preview.getByText('预计', { exact: true })).toBeVisible()
-  // 节点完全来自服务端：两个都渲染，且顺序不变
-  const nodes = preview.locator('li')
-  await expect(nodes).toHaveCount(2)
-  await expect(nodes.nth(0)).toContainText('一级审批')
-  await expect(nodes.nth(0)).toContainText('技术部负责人')
-  await expect(nodes.nth(1)).toContainText('总部复核')
-  // 服务端给了时长就用服务端的
-  await expect(page.getByText('3 小时').first()).toBeVisible()
+  // 转正：只选期望转正日期，小结还空着
+  await openApply(page, '转正')
+  await fillPicker(page, '选择期望转正日期', day(10))
+  await page.waitForTimeout(800)
+  await expect(red()).toHaveCount(0)
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+  await expect(red().first()).toBeVisible()
+
+  // 离职：只选期望离职日期，原因与交接还空着
+  await openApply(page, '离职')
+  await fillPicker(page, '选择期望离职日期', day(12))
+  await page.waitForTimeout(800)
+  await expect(red()).toHaveCount(0)
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+  await expect(red().first()).toBeVisible()
 })
 
 test('加班页：提交成功显示申请编号，请求体按契约组装', async ({ page }) => {
@@ -295,8 +316,6 @@ test('转正页：提交成功，请求体只带生效日期与工作小结', as
     body = r.request().postDataJSON() as Record<string, unknown>
     return r.fulfill(ok({ applicationId: '77', submittedAt: '2026-11-23T15:00:00+08:00' }))
   })
-  await page.route(REGULARIZATION_PREVIEW, (r) =>
-    r.fulfill(ok({ durationHours: null, estimatedNodes: [{ nodeKey: 'first', nodeName: '一级审批', assigneeName: '技术部负责人' }] })))
 
   await loginAs(page, 'E003')
   await openApply(page, '转正')

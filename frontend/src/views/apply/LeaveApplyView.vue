@@ -2,23 +2,27 @@
 /**
  * 请假申请表单（`/apply/leave`）。
  *
- * 本批范围：表单 + 校验 + 预计审批路径 + 提交。**不含**详情、办理、撤回、已办。
+ * 本批范围：表单 + 校验 + 提交。**不含**详情、办理、撤回、已办。
  *
  * 关键约定：
  * - 时间一律按 **Asia/Shanghai** 处理，不使用浏览器本地时区（见 `utils/leave.ts` 顶部说明）；
  * - 时长与审批层级以服务端为准，页面上的时长只是即时回显，并明确标注「以服务端为准」；
- * - 预计审批路径必须标注「预计」，且不能当作提交成功的保证（契约第 55、96 行）；
+ * - 「预计审批路径」预览区块已按产品决定整块移除：它拿**还没填完**的草稿去请求
+ *   `POST /leave-applications/preview`，服务端 400 的 `data.fieldErrors` 会把用户
+ *   从未碰过的字段也标红。审批路径不由前端假设，提交后以服务端分配为准；
+ * - 字段级红字只在点过一次「提交申请」之后才渲染（`submitAttempted` 闸门，
+ *   `:help` / `:validate-status` 都只绑闸门后的 `fieldErrors`）；
  * - 幂等键：同一份表单内容重试沿用同一个 `requestId`；表单内容变了才换新键。
  *   网络中断 / 5xx 属于「结果未知」，**绝不提示提交成功**，也不能换键重试（否则会变成第二笔申请）；
  * - 后端接口目前尚未实现（已用已认证请求探测，全部 404）。页面不伪造任何数据，
  *   接口 404 时展示明确的「接口尚未接通」标识。
  */
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import type { FormInstance } from 'ant-design-vue'
-import { previewLeave, submitLeave } from '../../api/leave'
-import type { LeavePreviewResult, LeaveSubmitReceipt, LeaveType } from '../../types/leave'
+import { submitLeave } from '../../api/leave'
+import type { LeaveSubmitReceipt, LeaveType } from '../../types/leave'
 import {
   LEAVE_TYPE_OPTIONS,
   REASON_MAX_LENGTH,
@@ -53,6 +57,15 @@ const draft = reactive({
 const submitting = ref(false)
 const submitReceipt = ref<LeaveSubmitReceipt | null>(null)
 const formAlert = ref<LeaveErrorInfo | null>(null)
+
+/**
+ * 字段级红字的**唯一闸门**。
+ * 只有用户点过一次「提交申请」之后才为 true；在此之前 `:help` / `:validate-status`
+ * 一律拿到 `undefined`，没碰过的字段不会飘红。
+ * 不用 `a-form` 的 `validateTrigger` 承担这件事 —— 它是 `change` 默认值，
+ * 改了会让提交时的整表校验失效。
+ */
+const submitAttempted = ref(false)
 
 /** 后端尚未提供接口时的显式标识（由真实 404 驱动，接口上线后自动消失） */
 const apiUnavailable = ref(false)
@@ -176,69 +189,6 @@ const rules = {
   ],
 }
 
-/* --------------------------- 预计审批路径 ---------------------------- */
-
-type PreviewState = 'idle' | 'loading' | 'ok' | 'error'
-const previewState = ref<PreviewState>('idle')
-const previewResult = ref<LeavePreviewResult | null>(null)
-const previewError = ref<LeaveErrorInfo | null>(null)
-/** 预览不可作为提交保证，必须显式标注 */
-const PREVIEW_LABEL = '预计'
-
-let previewTimer: ReturnType<typeof setTimeout> | null = null
-
-const previewReady = computed(
-  () => Boolean(draft.leaveType) && Boolean(startWall.value) && Boolean(endWall.value) && endWall.value > startWall.value,
-)
-
-async function loadPreview() {
-  const leaveType = draft.leaveType
-  if (!leaveType || !startWall.value || !endWall.value || endWall.value <= startWall.value) {
-    previewState.value = 'idle'
-    previewResult.value = null
-    previewError.value = null
-    return
-  }
-  previewState.value = 'loading'
-  previewError.value = null
-  try {
-    const result = await previewLeave({
-      leaveType,
-      startTime: wallClockToWire(startWall.value),
-      endTime: wallClockToWire(endWall.value),
-    })
-    previewResult.value = result
-    previewState.value = 'ok'
-  } catch (error) {
-    const info = classifyLeaveError(error)
-    if (info.scope === 'unavailable') apiUnavailable.value = true
-    // 预览也会因为时间非法被拒：把服务端的字段级原因标到对应输入框上，
-    // 让用户直接看到「为什么这个时间不行」，而不是只在预览区看一句话
-    if (info.fieldErrors) {
-      fieldErrors.value = { ...fieldErrors.value, ...info.fieldErrors }
-    }
-    previewError.value = info
-    previewResult.value = null
-    previewState.value = 'error'
-  }
-}
-
-function schedulePreview() {
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => {
-    void loadPreview()
-  }, 350)
-}
-
-watch([() => draft.leaveType, startWall, endWall], () => {
-  if (submitReceipt.value) return
-  schedulePreview()
-})
-
-onBeforeUnmount(() => {
-  if (previewTimer) clearTimeout(previewTimer)
-})
-
 /* ---------------------------- 幂等键与提交 ---------------------------- */
 
 /**
@@ -267,6 +217,8 @@ async function goToMyApplications() {
 }
 
 async function onSubmit() {
+  // 点过提交就打开字段红字闸门（必须在 validate() 之前），未点过则一律保持干净
+  submitAttempted.value = true
   if (submitting.value || submitReceipt.value) return
   formAlert.value = null
 
@@ -329,13 +281,13 @@ async function onSubmit() {
 function fillAnother() {
   submitReceipt.value = null
   formAlert.value = null
+  // 「再填一笔」是一张全新的空表单：闸门与已累积的字段错误都清掉，不留上一笔的红字
+  submitAttempted.value = false
+  fieldErrors.value = {}
   draft.leaveType = null
   draft.startValue = ''
   draft.endValue = ''
   draft.reason = ''
-  previewState.value = 'idle'
-  previewResult.value = null
-  previewError.value = null
   requestId = ''
   requestSnapshot = ''
   formRef.value?.clearValidate()
@@ -352,7 +304,7 @@ function fillAnother() {
       type="warning"
       show-icon
       message="请假接口尚未接通"
-      description="后端还没有提供请假的提交、预览与查询接口，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
+      description="后端还没有提供请假的提交与查询接口，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
     />
 
     <!-- 提交成功 -->
@@ -388,7 +340,8 @@ function fillAnother() {
         @finish="onSubmit"
       >
         <a-form-item label="请假类型" name="leaveType" required>
-          <a-radio-group v-model:value="draft.leaveType" button-style="solid">
+          <!-- 服务端可能对 leaveType 报字段级错误（400 的 data.fieldErrors）：换类型时要能就地清掉 -->
+          <a-radio-group v-model:value="draft.leaveType" button-style="solid" @change="clearFieldError('leaveType')">
             <a-radio-button v-for="item in LEAVE_TYPE_OPTIONS" :key="item.value" :value="item.value">
               {{ item.label }}
             </a-radio-button>
@@ -401,8 +354,8 @@ function fillAnother() {
               label="开始时间"
               name="startValue"
               required
-              :help="fieldErrors.startTime"
-              :validate-status="fieldErrors.startTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.startTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.startTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.startValue"
@@ -422,8 +375,8 @@ function fillAnother() {
               label="结束时间"
               name="endValue"
               required
-              :help="fieldErrors.endTime"
-              :validate-status="fieldErrors.endTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.endTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.endTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.endValue"
@@ -451,8 +404,8 @@ function fillAnother() {
           label="请假事由"
           name="reason"
           required
-          :help="fieldErrors.reason"
-          :validate-status="fieldErrors.reason ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.reason : undefined"
+          :validate-status="submitAttempted && fieldErrors.reason ? 'error' : undefined"
         >
           <a-textarea
             v-model:value="draft.reason"
@@ -463,36 +416,6 @@ function fillAnother() {
           <div class="oa-leave__counter" :class="{ 'oa-leave__counter--over': reasonLength > REASON_MAX_LENGTH }">
             {{ reasonLength }} / {{ REASON_MAX_LENGTH }}
             <span class="oa-leave__hint">（按 Unicode 字符计数）</span>
-          </div>
-        </a-form-item>
-
-        <!-- 预计审批路径 -->
-        <a-form-item label="预计审批路径">
-          <div class="oa-leave__preview">
-            <div class="oa-leave__preview-head">
-              <a-tag color="warning">{{ PREVIEW_LABEL }}</a-tag>
-              <span class="oa-leave__hint">
-                按当前组织与申请信息由服务端实时解析，<strong>不是提交结果</strong>；实际审批人与节点以提交后的服务端分配为准。
-              </span>
-            </div>
-
-            <a-spin v-if="previewState === 'loading'" size="small" />
-
-            <template v-else-if="previewState === 'ok' && previewResult">
-              <ol v-if="previewResult.estimatedNodes?.length" class="oa-leave__nodes">
-                <li v-for="(node, index) in previewResult.estimatedNodes ?? []" :key="index">
-                  <span class="oa-leave__node-name">{{ node.nodeName }}</span>
-                  <span v-if="node.assigneeName" class="oa-leave__node-assignee">{{ node.assigneeName }}</span>
-                </li>
-              </ol>
-              <span v-else class="oa-leave__hint">服务端未返回预计节点。</span>
-            </template>
-
-            <span v-else-if="previewState === 'error'" class="oa-leave__preview-error">
-              {{ previewError?.title }}：{{ previewError?.detail }}
-            </span>
-
-            <span v-else class="oa-leave__hint">选择请假类型与起止时间后自动获取。</span>
           </div>
         </a-form-item>
 
@@ -545,39 +468,5 @@ function fillAnother() {
 }
 .oa-leave__counter--over {
   color: var(--oa-semantic-error);
-}
-.oa-leave__preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  background: var(--oa-bg-muted);
-  border-radius: var(--oa-radius);
-}
-.oa-leave__preview-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.oa-leave__nodes {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--oa-text);
-}
-.oa-leave__nodes li {
-  line-height: 1.8;
-}
-.oa-leave__node-name {
-  margin-right: 8px;
-}
-.oa-leave__node-assignee {
-  color: var(--oa-text-secondary);
-  font-size: var(--oa-font-small);
-}
-.oa-leave__preview-error {
-  color: var(--oa-semantic-error);
-  font-size: var(--oa-font-small);
 }
 </style>

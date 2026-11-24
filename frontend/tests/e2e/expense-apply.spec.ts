@@ -43,16 +43,9 @@ function fail(status: number, code: string, message: string) {
   }
 }
 
-/** 默认：部门树可加载、预览返回一个服务端节点，避免每个用例都被未接通状态干扰 */
+/** 默认：部门树可加载（页面已不再有「预计审批路径」板块，预览接口不再被调用） */
 async function stubBasics(page: Page) {
   await page.route(DEPARTMENTS_URL, (r) => r.fulfill(ok(DEPARTMENT_TREE)))
-  await page.route(PREVIEW_URL, (r) =>
-    r.fulfill(ok({
-      estimatedNodes: [
-        { nodeKey: 'firstApproval', nodeName: '直属负责人审批', assigneeName: '技术部负责人' },
-        { nodeKey: 'secondApproval', nodeName: '财务复核', assigneeName: '财务部负责人' },
-      ],
-    })))
 }
 
 async function openExpenseApply(page: Page) {
@@ -99,8 +92,31 @@ test('费用报销页：空表单提交被拦下，且不发任何请求', async
   expect(submitted).toBe(0)
 })
 
-test('费用报销页：预计审批路径只渲染服务端节点，提交回执与其它申请同形', async ({ page }) => {
+test('费用报销页：只填了一个字段时不飘红，点提交后才提示未填字段', async ({ page }) => {
+  await loginAs(page, 'E003')
+  await openExpenseApply(page)
+  // 只填预算部门：金额与费用类型还空着
+  await pickDepartment(page, '技术部')
+  await page.waitForTimeout(800)
+
+  // 字段级红字只应出现在点击「提交申请」之后 —— 提前标红会让人以为表单坏了
+  await expect(page.locator('.ant-form-item-explain-error')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /提交申请|提交中/ }).click()
+  const errors = page.locator('.ant-form-item-explain-error')
+  await expect(errors.first()).toBeVisible()
+  const text = (await errors.allTextContents()).join(' ')
+  expect(text).toContain('金额')
+  expect(text).toContain('费用类型')
+})
+
+test('费用报销页：已去掉「预计审批路径」板块，提交回执与其它申请同形', async ({ page }) => {
   let body: Record<string, unknown> | null = null
+  let previewCalls = 0
+  await page.route(PREVIEW_URL, (r) => {
+    previewCalls += 1
+    return r.fulfill(ok({ estimatedNodes: [] }))
+  })
   await page.route(SUBMIT_URL, (r) => {
     body = r.request().postDataJSON() as Record<string, unknown>
     return r.fulfill(ok({ applicationId: '91', submittedAt: '2026-11-24T10:20:00+08:00' }))
@@ -111,13 +127,10 @@ test('费用报销页：预计审批路径只渲染服务端节点，提交回�
   await fillValidForm(page, '128.50')
   await page.waitForTimeout(1200)
 
-  // 预计路径完全来自服务端：两个节点按顺序渲染，不写死层级
-  const preview = page.locator('.ant-form-item').filter({ hasText: '预计审批路径' }).first()
-  await expect(preview.getByText('预计', { exact: true })).toBeVisible()
-  const nodes = preview.locator('li')
-  await expect(nodes).toHaveCount(2)
-  await expect(nodes.nth(0)).toContainText('直属负责人审批')
-  await expect(nodes.nth(1)).toContainText('财务复核')
+  // 板块已下线：页面不再出现「预计审批路径」，也不再请求预览接口
+  await expect(page.getByText('预计审批路径')).toHaveCount(0)
+  await expect(page.getByText('预计', { exact: true })).toHaveCount(0)
+  expect(previewCalls).toBe(0)
 
   await page.getByRole('button', { name: /提交申请|提交中/ }).click()
   await expect(page.getByText('费用报销申请已提交', { exact: true })).toBeVisible()

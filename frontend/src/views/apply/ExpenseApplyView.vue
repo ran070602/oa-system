@@ -2,30 +2,29 @@
 /**
  * 费用报销申请表单（`/apply/expense`）。
  *
- * 本批范围：表单 + 本地校验 + 预计审批路径 + 提交回执。
+ * 本批范围：表单 + 本地校验 + 提交回执。
  * **不含**详情、办理、撤回、我的申请列表（审批中心由另一批接入）。
+ * 「预计审批路径」板块已按要求移除，页面不再调用 `preview` 接口。
  *
  * 排版与同目录的 `OvertimeApplyView.vue` 对齐：单卡片表单 → 预算部门 / 金额 / 费用类型 →
- * 预计审批路径 → 底部主/次按钮 → 提交成功回执。
+ * 底部主/次按钮 → 提交成功回执。
  *
  * 契约（`docs/api/approval-operations-implementation.md`「## 费用报销」）关键约定：
  * - 端点是 `/api/v1/expense-applications`，**与差旅报销 `/v1/travel-expenses` 是两套**；
  * - 部门数据复用现有组织接口 `GET /v1/departments/tree`（不新造接口），选择项显示部门名称、提交用部门 ID；
  * - 金额是**十进制字符串**：控件开 `string-mode`、校验走字符串（不经过 `Number()`），
  *   原样提交给后端 `BigDecimal`，避免大金额被浮点数舍入；
- * - 预计审批路径只渲染服务端 `estimatedNodes`（契约第 44 行，**没有** `durationHours`），
- *   并明确标注「预计…不是提交结果」；预算部门不改变审批路径；
+ * - 字段级红字只在点过「提交申请」之后才渲染（`submitAttempted` 闸门）；
  * - 幂等键：同一份内容重试沿用同一个 `requestId`；网络中断 / 5xx 属于「结果未知」，
  *   **绝不提示提交成功**，也不能换键重试（否则会变成第二笔申请）。
  */
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import type { FormInstance } from 'ant-design-vue'
 import { getDepartmentTree } from '../../api/organization'
-import { previewExpenseApplication, submitExpenseApplication } from '../../api/expense'
+import { submitExpenseApplication } from '../../api/expense'
 import type {
-  ExpenseApplicationPreview,
   ExpenseApplicationReceipt,
   ExpenseFieldError,
 } from '../../types/expense'
@@ -74,6 +73,13 @@ const apiUnavailable = ref(false)
 
 /** 字段级错误**只在被显式写入时出现**（本地校验失败或服务端 `data.fieldErrors`） */
 const fieldErrors = ref<Partial<Record<ExpenseFieldError, string>>>({})
+
+/**
+ * 字段级红字的唯一闸门：只有点过「提交申请」之后才允许把 `fieldErrors` 渲染到表单项上。
+ * 未点提交时用户只填了部分字段，不应看到任何飘红（也不改 antd 的 `validateTrigger`，
+ * 否则提交时的整表校验会失效）。
+ */
+const submitAttempted = ref(false)
 
 const expenseTypeLength = computed(() => countCodePoints(draft.expenseType.trim()))
 const amountText = computed(() => formatAmountInput(draft.requestedAmount))
@@ -129,9 +135,14 @@ const departmentReady = computed(
 
 void loadDepartments()
 
+/** 组件卸载标记：加载请求回来时不再写 state */
+onBeforeUnmount(() => {
+  disposed = true
+})
+
 /* ------------------------------- 幂等键 ------------------------------- */
 
-/** 表单内容快照：决定 `requestId` 何时更新，也决定预览何时重取 */
+/** 表单内容快照：决定 `requestId` 何时更新 */
 function snapshotOf(): string {
   return JSON.stringify([draft.budgetDepartmentId, amountText.value, draft.expenseType.trim()])
 }
@@ -203,88 +214,6 @@ const rules = {
   ],
 }
 
-/* --------------------------- 预计审批路径 --------------------------- */
-
-type PreviewState = 'idle' | 'loading' | 'ok' | 'error'
-const previewState = ref<PreviewState>('idle')
-const previewResult = ref<ExpenseApplicationPreview | null>(null)
-const previewError = ref<ExpenseApplicationErrorInfo | null>(null)
-
-/** 预览不可作为提交保证，标题里必须带这两个字 */
-const PREVIEW_LABEL = '预计'
-const PREVIEW_NOTE =
-  '由服务端按当前组织与申请信息实时解析，不是提交结果；实际审批人与节点以提交后的服务端分配为准。'
-
-let previewTimer: ReturnType<typeof setTimeout> | null = null
-/** 预览请求序号：只有最后一次发出的请求结果可以写回面板 */
-let previewSeq = 0
-
-function resetPreview() {
-  previewState.value = 'idle'
-  previewResult.value = null
-  previewError.value = null
-}
-
-function previewNodes() {
-  return previewResult.value?.estimatedNodes ?? []
-}
-
-async function loadPreview() {
-  // 服务端会对同一份表单先做完整校验：字段没填全就预览只会拿到 400，因此本地先拦
-  if (!currentIssues().ok) {
-    previewSeq += 1
-    resetPreview()
-    return
-  }
-  /*
-   * 序号守卫：请求在飞时用户又改了部门/金额/类型，防抖会再发一次。
-   * 不能在这里「loading 就 return」——那样后一次请求不会发出，先回来的旧参数结果会写进面板，
-   * 于是「预计审批路径」显示的是上一组表单内容的结果。
-   */
-  const current = ++previewSeq
-  previewState.value = 'loading'
-  previewError.value = null
-  try {
-    // 契约第 40 行：预览接受与提交相同的字段（含 requestId），只读、不产生单据
-    const result = await previewExpenseApplication(
-      buildExpenseApplicationRequest(draft, ensureRequestId()),
-    )
-    if (current !== previewSeq) return
-    previewResult.value = result
-    previewState.value = 'ok'
-  } catch (error) {
-    if (current !== previewSeq) return
-    const info = classifyExpenseApplicationError(error)
-    if (info.scope === 'unavailable') apiUnavailable.value = true
-    if (info.scope === 'permission') permissionDenied.value = true
-    // 预览也会因为字段非法被拒：把服务端的字段级原因标到对应输入框上
-    if (info.fieldErrors) fieldErrors.value = { ...fieldErrors.value, ...info.fieldErrors }
-    previewResult.value = null
-    previewState.value = 'error'
-    previewError.value = info
-  }
-}
-
-function schedulePreview() {
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => {
-    void loadPreview()
-  }, 350)
-}
-
-watch(
-  [() => draft.budgetDepartmentId, () => draft.requestedAmount, () => draft.expenseType],
-  () => {
-    if (receipt.value) return
-    schedulePreview()
-  },
-)
-
-onBeforeUnmount(() => {
-  disposed = true
-  if (previewTimer) clearTimeout(previewTimer)
-})
-
 /* ------------------------------- 提交 ------------------------------- */
 
 function alertTypeOf(scope: ExpenseApplicationErrorScope): 'error' | 'warning' {
@@ -298,6 +227,8 @@ async function goToMyApplications() {
 }
 
 async function onSubmit() {
+  // 字段级红字的闸门：点过提交之后才允许渲染 fieldErrors（必须在整表校验之前置位）
+  submitAttempted.value = true
   if (submitting.value || receipt.value || permissionDenied.value) return
   formAlert.value = null
   apiUnavailable.value = false
@@ -344,10 +275,10 @@ function fillAnother() {
   permissionDenied.value = false
   apiUnavailable.value = false
   fieldErrors.value = {}
+  submitAttempted.value = false
   draft.budgetDepartmentId = null
   draft.requestedAmount = null
   draft.expenseType = ''
-  resetPreview()
   releaseRequestId()
   formRef.value?.clearValidate()
 }
@@ -363,7 +294,7 @@ function fillAnother() {
       type="warning"
       show-icon
       message="相关接口尚未接通"
-      description="预算部门接口或费用报销的提交、预览接口尚未上线，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
+      description="预算部门接口或费用报销的提交接口尚未上线，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
     />
 
     <!-- 提交成功回执：与其它申请同形 -->
@@ -404,8 +335,8 @@ function fillAnother() {
           label="预算部门"
           name="budgetDepartmentId"
           required
-          :help="fieldErrors.budgetDepartmentId"
-          :validate-status="fieldErrors.budgetDepartmentId ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.budgetDepartmentId : undefined"
+          :validate-status="submitAttempted && fieldErrors.budgetDepartmentId ? 'error' : undefined"
         >
           <!-- 四态互斥：加载中 / 失败可重试 / 无部门可选 / 正常下拉 -->
           <div v-if="departmentState === 'loading'" class="oa-expense-apply__loading">
@@ -447,8 +378,8 @@ function fillAnother() {
           label="报销金额"
           name="requestedAmount"
           required
-          :help="fieldErrors.requestedAmount"
-          :validate-status="fieldErrors.requestedAmount ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.requestedAmount : undefined"
+          :validate-status="submitAttempted && fieldErrors.requestedAmount ? 'error' : undefined"
         >
           <!--
             金额控件开 string-mode：产出的是十进制字符串，避免大金额在 JS 里被舍入。
@@ -474,8 +405,8 @@ function fillAnother() {
           label="费用类型"
           name="expenseType"
           required
-          :help="fieldErrors.expenseType"
-          :validate-status="fieldErrors.expenseType ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.expenseType : undefined"
+          :validate-status="submitAttempted && fieldErrors.expenseType ? 'error' : undefined"
         >
           <a-input
             v-model:value="draft.expenseType"
@@ -488,49 +419,6 @@ function fillAnother() {
           >
             {{ expenseTypeLength }} / {{ EXPENSE_TYPE_MAX_LENGTH }}
             <span class="oa-expense-apply__hint">（按 Unicode 字符计数）</span>
-          </div>
-        </a-form-item>
-
-        <!-- 预计审批路径：只渲染服务端返回的 estimatedNodes -->
-        <a-form-item label="预计审批路径">
-          <div class="oa-expense-apply__preview">
-            <div class="oa-expense-apply__preview-head">
-              <span class="oa-expense-apply__preview-title">{{ PREVIEW_LABEL }}</span>
-              <span class="oa-expense-apply__hint oa-expense-apply__preview-note">{{ PREVIEW_NOTE }}</span>
-              <a-button
-                class="oa-expense-apply__refresh"
-                size="small"
-                :disabled="previewState === 'loading' || permissionDenied"
-                @click="loadPreview"
-              >
-                重新获取
-              </a-button>
-            </div>
-
-            <a-spin v-if="previewState === 'loading'" size="small" />
-
-            <template v-else-if="previewState === 'ok' && previewResult">
-              <ol v-if="previewNodes().length" class="oa-expense-apply__nodes">
-                <li v-for="(node, index) in previewNodes()" :key="index">
-                  <span class="oa-expense-apply__node-name">{{ node.nodeName }}</span>
-                  <span v-if="node.assigneeName" class="oa-expense-apply__node-assignee">
-                    {{ node.assigneeName }}
-                  </span>
-                </li>
-              </ol>
-              <span v-else class="oa-expense-apply__hint">服务端未返回预计节点。</span>
-            </template>
-
-            <template v-else-if="previewState === 'error'">
-              <span class="oa-expense-apply__preview-error">
-                获取预计审批路径失败：{{ previewError?.title }}。{{ previewError?.detail }}
-              </span>
-              <a-button class="oa-expense-apply__retry" size="small" @click="loadPreview">重试</a-button>
-            </template>
-
-            <span v-else class="oa-expense-apply__hint">
-              选择预算部门、填写金额与费用类型后自动获取。
-            </span>
           </div>
         </a-form-item>
 
@@ -603,52 +491,5 @@ function fillAnother() {
 }
 .oa-expense-apply__counter--over {
   color: var(--oa-semantic-error);
-}
-.oa-expense-apply__preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  background: var(--oa-bg-muted);
-  border-radius: var(--oa-radius);
-}
-.oa-expense-apply__preview-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.oa-expense-apply__preview-title {
-  color: var(--oa-semantic-warning);
-  font-size: var(--oa-font-small);
-}
-.oa-expense-apply__preview-note {
-  flex: 1 1 240px;
-}
-.oa-expense-apply__refresh {
-  margin-left: auto;
-}
-.oa-expense-apply__nodes {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--oa-text);
-}
-.oa-expense-apply__nodes li {
-  line-height: 1.8;
-}
-.oa-expense-apply__node-name {
-  margin-right: 8px;
-}
-.oa-expense-apply__node-assignee {
-  color: var(--oa-text-secondary);
-  font-size: var(--oa-font-small);
-}
-.oa-expense-apply__preview-error {
-  color: var(--oa-semantic-error);
-  font-size: var(--oa-font-small);
-}
-.oa-expense-apply__retry {
-  align-self: flex-start;
 }
 </style>

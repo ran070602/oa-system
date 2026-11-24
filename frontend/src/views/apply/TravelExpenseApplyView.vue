@@ -58,6 +58,14 @@ const draft = reactive({
 /** 字段级错误：只在这里显式累积（本地提交校验 + 服务端 fieldErrors），初始为空 → 进页面不飘红 */
 const fieldErrors = ref<Record<string, string>>({})
 
+/**
+ * 是否已经点过「提交申请」。
+ *
+ * 字段级红字只在**提交之后**出现：只填了一部分时，其它字段的校验失败不是用户此刻要处理的信息，
+ * 提前标红会让人以为表单坏了。提交过一次之后行为不变（错误随输入实时清除、再次提交重新校验）。
+ */
+const submitAttempted = ref(false)
+
 const submitting = ref(false)
 const formAlert = ref<TravelErrorInfo | null>(null)
 
@@ -112,6 +120,8 @@ function disabledTime() {
 function validatorFor(field: keyof ReturnType<typeof currentIssues>['errors'], isEmpty: () => boolean) {
   return {
     validator: async () => {
+      // 点提交之前不产生任何字段级红字（含本地实时校验兜底）
+      if (!submitAttempted.value) return Promise.resolve()
       if (isEmpty()) return Promise.resolve()
       const text = fieldErrors.value[field] ?? currentIssues().errors[field] ?? ''
       return text ? Promise.reject(text) : Promise.resolve()
@@ -141,6 +151,8 @@ const rules = computed(() => ({
 
 async function onSubmit() {
   if (submitting.value) return
+  // 从这里开始才允许出现字段级红字
+  submitAttempted.value = true
   formAlert.value = null
   const issues = currentIssues()
   fieldErrors.value = { ...issues.errors }
@@ -182,6 +194,8 @@ async function onSubmit() {
 function restart() {
   receipt.value = null
   lastSnapshot = ''
+  // 新表单回到「没点过提交」的干净状态：否则业务规则校验器不再早退，用户刚填一项就可能飘红
+  submitAttempted.value = false
   fieldErrors.value = {}
   formAlert.value = null
   attachments.value = []

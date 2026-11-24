@@ -57,17 +57,6 @@ async function fillValidForm(page: Page) {
   await page.getByPlaceholder('请说明请假原因').fill('家里有事')
 }
 
-/** 默认让预览返回一条预计节点，避免每个用例都被未接通状态干扰 */
-async function stubPreview(page: Page) {
-  await page.route(PREVIEW_URL, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: fulfilled({ durationHours: 3, estimatedNodes: [{ nodeName: '部门负责人审批', assigneeName: null }] }),
-    }),
-  )
-}
-
 /**
  * 登录后统一用页面内（SPA）导航，不用 `page.goto()`：
  * 整页刷新会重建侧栏与页面状态，断言时机不稳定。
@@ -141,7 +130,6 @@ test('表单校验：空表单提交被拦下，且不发任何请求', async ({
     submitCalls += 1
     return route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({}) })
   })
-  await stubPreview(page)
   await loginAs(page, 'E003')
   await goApplyLeave(page)
 
@@ -155,7 +143,6 @@ test('表单校验：空表单提交被拦下，且不发任何请求', async ({
 })
 
 test('表单校验：结束时间不晚于开始时间时报错', async ({ page }) => {
-  await stubPreview(page)
   await loginAs(page, 'E003')
   await goApplyLeave(page)
 
@@ -169,7 +156,6 @@ test('表单校验：结束时间不晚于开始时间时报错', async ({ page 
 })
 
 test('事由按 Unicode 码点计数：超过 500 字时给出提示', async ({ page }) => {
-  await stubPreview(page)
   await loginAs(page, 'E003')
   await goApplyLeave(page)
 
@@ -182,7 +168,6 @@ test('事由按 Unicode 码点计数：超过 500 字时给出提示', async ({ 
 })
 
 test('提交成功：显示服务端返回的申请编号', async ({ page }) => {
-  await stubPreview(page)
   await page.route(SUBMIT_URL, (route) => {
     const body = route.request().postDataJSON() as { requestId?: string }
     // 幂等键必须是前端生成的 UUID
@@ -204,7 +189,6 @@ test('提交成功：显示服务端返回的申请编号', async ({ page }) => 
 })
 
 test('提交遇到时段重叠（409）：表单级提示且已填内容保留', async ({ page }) => {
-  await stubPreview(page)
   await page.route(SUBMIT_URL, (route) =>
     route.fulfill(failed(409, 'LEAVE_TIME_OVERLAP', '与已有申请重叠')),
   )
@@ -223,7 +207,6 @@ test('提交遇到时段重叠（409）：表单级提示且已填内容保留',
 })
 
 test('提交遇到网络中断：提示结果未知，绝不显示提交成功', async ({ page }) => {
-  await stubPreview(page)
   await page.route(SUBMIT_URL, (route) => route.abort('failed'))
   await loginAs(page, 'E003')
   await goApplyLeave(page)
@@ -237,7 +220,6 @@ test('提交遇到网络中断：提示结果未知，绝不显示提交成功',
 })
 
 test('提交遇到 403：显示无权限提示', async ({ page }) => {
-  await stubPreview(page)
   await page.route(SUBMIT_URL, (route) => route.fulfill(failed(403, 'FORBIDDEN', '无权操作')))
   await loginAs(page, 'E003')
   await goApplyLeave(page)
@@ -249,7 +231,6 @@ test('提交遇到 403：显示无权限提示', async ({ page }) => {
 })
 
 test('防重复提交：提交进行中按钮禁用，只发出一次请求', async ({ page }) => {
-  await stubPreview(page)
   let submitCalls = 0
   await page.route(SUBMIT_URL, async (route) => {
     submitCalls += 1
@@ -273,26 +254,34 @@ test('防重复提交：提交进行中按钮禁用，只发出一次请求', as
   expect(submitCalls).toBe(1)
 })
 
-test('预计审批路径：标注「预计」并说明不等于提交结果', async ({ page }) => {
-  await stubPreview(page)
+test('请假页：已去掉「预计审批路径」板块，也不再请求预览接口', async ({ page }) => {
+  let previewCalls = 0
+  await page.route(PREVIEW_URL, (route) => {
+    previewCalls += 1
+    return route.fulfill({ status: 200, contentType: 'application/json', body: fulfilled({ durationHours: 3, estimatedNodes: [] }) })
+  })
   await loginAs(page, 'E003')
   await goApplyLeave(page)
   await fillValidForm(page)
+  await page.waitForTimeout(600)
 
-  await expect(page.getByText('预计', { exact: true })).toBeVisible()
-  await expect(page.getByText(/不是提交结果/)).toBeVisible()
-  await expect(page.getByText('部门负责人审批')).toBeVisible()
+  await expect(page.getByText('预计审批路径')).toHaveCount(0)
+  await expect(page.getByText('预计', { exact: true })).toHaveCount(0)
+  expect(previewCalls).toBe(0)
 })
 
-test('预计路径接口未接通（404）：如实说明而不是编造节点', async ({ page }) => {
-  await page.route(PREVIEW_URL, (route) => route.fulfill(failed(404, 'NOT_FOUND', '接口不存在')))
+test('请假页：只填了部分字段时不飘红，点提交后才提示未填字段', async ({ page }) => {
   await loginAs(page, 'E003')
   await goApplyLeave(page)
-  await fillValidForm(page)
+  // 只选请假类型：起止时间与事由都还空着
+  await page.getByText('事假', { exact: true }).click()
+  await page.waitForTimeout(800)
 
-    // 顶部提示条也含这句文案，收窄到预览错误区（既存的定位歧义）
-    await expect(page.locator('.oa-leave__preview-error')).toContainText('接口尚未接通')
-  await expect(page.getByText('部门负责人审批')).toHaveCount(0)
+  // 字段级红字只应出现在点击「提交申请」之后
+  await expect(page.locator('.ant-form-item-explain-error')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /提交申请|提交中…/ }).click()
+  await expect(page.locator('.ant-form-item-explain-error').first()).toBeVisible()
 })
 
 test('我的申请：渲染服务端返回的真实行，状态文案取自契约口径', async ({ page }) => {

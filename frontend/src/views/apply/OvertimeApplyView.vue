@@ -2,30 +2,29 @@
 /**
  * 加班申请表单（`/apply/overtime`）。
  *
- * 本批范围：表单 + 本地校验 + 预计审批路径与时长 + 提交回执。
+ * 本批范围：表单 + 本地校验 + 时长回显 + 提交回执。
  * **不含**详情、办理、撤回、我的申请列表（那些是后续独立任务）。
+ * 「预计审批路径」板块已按要求移除，页面不再调用 `preview` 接口。
  *
  * 排版与「请假申请」(`LeaveApplyView.vue`) 对齐：单卡片表单 → 两列起止时间 →
- * 只读时长回显 → 事由 + 字数计数 → 预计审批路径 → 底部主/次按钮。
+ * 只读时长回显 → 事由 + 字数计数 → 底部主/次按钮。
  *
  * 关键约定：
  * - 时间一律按 **Asia/Shanghai** 处理，不经过浏览器本地时区（见 `utils/leave.ts` 顶部说明）；
  * - 服务端要求分/秒为 0（整点），选择器把非 0 的分钟/秒与**今天已过去的整点**同时禁掉；
- * - 时长以服务端 `durationHours` 为准，拿不到时只显示本地即时回显值并标注「以服务端为准」；
- * - 预计审批路径必须标注「预计」，且不能当作提交成功的保证（契约第 74 行）；
+ * - 时长只做本地即时回显（起止整点差值），落库以服务端为准；
+ * - 字段级红字只在点过「提交申请」之后才渲染（`submitAttempted` 闸门）；
  * - 幂等键：同一份内容重试沿用同一个 `requestId`；网络中断 / 5xx 属于「结果未知」，
  *   **绝不提示提交成功**，也不能换键重试（否则会变成第二笔申请）。
  */
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import type { FormInstance } from 'ant-design-vue'
-import { previewStaffApplication, submitStaffApplication } from '../../api/staff-application'
+import { submitStaffApplication } from '../../api/staff-application'
 import type {
   OvertimeType,
   StaffFieldError,
-  StaffPreviewNode,
-  StaffPreviewResult,
   StaffSubmitReceipt,
 } from '../../types/staff-application'
 import {
@@ -71,6 +70,13 @@ const apiUnavailable = ref(false)
 /** 字段级错误**只在被显式写入时出现**（本地校验失败或服务端 `data.fieldErrors`） */
 const fieldErrors = ref<Partial<Record<StaffFieldError, string>>>({})
 
+/**
+ * 字段级红字的唯一闸门：只有点过「提交申请」之后才允许把 `fieldErrors` 渲染到表单项上。
+ * 未点提交时用户只填了部分字段，不应看到任何飘红（也不改 antd 的 `validateTrigger`，
+ * 否则提交时的整表校验会失效）。
+ */
+const submitAttempted = ref(false)
+
 const reasonLength = computed(() => countCodePoints(draft.reason.trim()))
 
 /** 北京时间「今天」，用于日期与钟点的禁用（字符串比较，不经浏览器时区） */
@@ -86,7 +92,7 @@ const localDurationHours = computed(() => {
   return durationHoursBetween(startWall.value, endWall.value)
 })
 
-/** 表单内容快照：决定 `requestId` 何时更新，也决定预览何时重取 */
+/** 表单内容快照：决定 `requestId` 何时更新 */
 function snapshotOf(): string {
   return JSON.stringify([draft.overtimeType, startWall.value, endWall.value, draft.reason.trim()])
 }
@@ -207,101 +213,6 @@ const rules = {
   ],
 }
 
-/* --------------------------- 预计审批路径与时长 --------------------------- */
-
-type PreviewState = 'idle' | 'loading' | 'ok' | 'error'
-const previewState = ref<PreviewState>('idle')
-const previewResult = ref<StaffPreviewResult | null>(null)
-const previewError = ref<StaffErrorInfo | null>(null)
-
-/** 预览不可作为提交保证，标题里必须带这两个字 */
-const PREVIEW_LABEL = '预计'
-const PREVIEW_NOTE =
-  '由服务端按当前组织与申请信息实时解析，不是提交结果；实际审批人与节点以提交后的服务端分配为准。'
-
-let previewTimer: ReturnType<typeof setTimeout> | null = null
-/** 预览请求序号：只有最后一次发出的请求结果可以写回面板 */
-let previewSeq = 0
-
-function resetPreview() {
-  previewState.value = 'idle'
-  previewResult.value = null
-  previewError.value = null
-}
-
-function showPreview() {
-  previewState.value = 'ok'
-  previewError.value = null
-}
-
-function previewNodes(): StaffPreviewNode[] {
-  return previewResult.value?.estimatedNodes ?? []
-}
-
-/** 服务端返回的时长；为 null 表示这次预览拿不到，只能回显本地值 */
-const serverDurationHours = computed(() => previewResult.value?.durationHours ?? null)
-
-async function loadPreview() {
-  const overtimeType = draft.overtimeType
-  if (!overtimeType || !startWall.value || !endWall.value || endWall.value <= startWall.value) {
-    previewSeq += 1
-    resetPreview()
-    return
-  }
-  /*
-   * 序号守卫：请求在飞时用户又改了类型/时间，防抖会再发一次。
-   * 不能在这里「loading 就 return」——那样后一次请求不会发出，先回来的旧参数结果会写进面板，
-   * 于是「预计审批路径」显示的是上一组时间的结果。
-   */
-  const current = ++previewSeq
-  previewState.value = 'loading'
-  previewError.value = null
-  try {
-    // 契约第 34、74 行：预览接受与提交相同的表单（含 requestId），只读、不保留名额
-    const result = await previewStaffApplication(
-      TYPE,
-      buildOvertimeRequest(
-        {
-          overtimeType,
-          startWall: startWall.value,
-          endWall: endWall.value,
-          reason: draft.reason,
-        },
-        ensureRequestId(),
-      ),
-    )
-    if (current !== previewSeq) return
-    previewResult.value = result
-    showPreview()
-  } catch (error) {
-    if (current !== previewSeq) return
-    const info = classifyStaffError(error)
-    if (info.scope === 'unavailable') apiUnavailable.value = true
-    if (info.scope === 'permission') permissionDenied.value = true
-    // 预览也会因为时间非法被拒：把服务端的字段级原因标到对应输入框上
-    if (info.fieldErrors) fieldErrors.value = { ...fieldErrors.value, ...info.fieldErrors }
-    previewResult.value = null
-    previewState.value = 'error'
-    previewError.value = info
-  }
-}
-
-function schedulePreview() {
-  if (previewTimer) clearTimeout(previewTimer)
-  previewTimer = setTimeout(() => {
-    void loadPreview()
-  }, 350)
-}
-
-watch([() => draft.overtimeType, startWall, endWall], () => {
-  if (receipt.value) return
-  schedulePreview()
-})
-
-onBeforeUnmount(() => {
-  if (previewTimer) clearTimeout(previewTimer)
-})
-
 /* ------------------------------- 提交 ------------------------------- */
 
 function alertTypeOf(scope: StaffErrorScope): 'error' | 'warning' {
@@ -315,6 +226,8 @@ async function goToMyApplications() {
 }
 
 async function onSubmit() {
+  // 字段级红字的闸门：点过提交之后才允许渲染 fieldErrors（必须在整表校验之前置位）
+  submitAttempted.value = true
   if (submitting.value || receipt.value || permissionDenied.value) return
   formAlert.value = null
   apiUnavailable.value = false
@@ -374,11 +287,11 @@ function fillAnother() {
   permissionDenied.value = false
   apiUnavailable.value = false
   fieldErrors.value = {}
+  submitAttempted.value = false
   draft.overtimeType = null
   draft.startValue = ''
   draft.endValue = ''
   draft.reason = ''
-  resetPreview()
   releaseRequestId()
   formRef.value?.clearValidate()
 }
@@ -394,7 +307,7 @@ function fillAnother() {
       type="warning"
       show-icon
       message="加班申请接口尚未接通"
-      description="后端还没有提供该提交、预览接口，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
+      description="后端还没有提供该提交接口，本页暂时无法真正提交。页面不会用演示数据代替真实结果。"
     />
 
     <!-- 提交成功回执 -->
@@ -441,8 +354,8 @@ function fillAnother() {
           label="加班类型"
           name="overtimeType"
           required
-          :help="fieldErrors.overtimeType"
-          :validate-status="fieldErrors.overtimeType ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.overtimeType : undefined"
+          :validate-status="submitAttempted && fieldErrors.overtimeType ? 'error' : undefined"
         >
           <a-radio-group
             v-model:value="draft.overtimeType"
@@ -461,8 +374,8 @@ function fillAnother() {
               label="开始时间"
               name="startValue"
               required
-              :help="fieldErrors.startTime"
-              :validate-status="fieldErrors.startTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.startTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.startTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.startValue"
@@ -482,8 +395,8 @@ function fillAnother() {
               label="结束时间"
               name="endValue"
               required
-              :help="fieldErrors.endTime"
-              :validate-status="fieldErrors.endTime ? 'error' : undefined"
+              :help="submitAttempted ? fieldErrors.endTime : undefined"
+              :validate-status="submitAttempted && fieldErrors.endTime ? 'error' : undefined"
             >
               <a-date-picker
                 v-model:value="draft.endValue"
@@ -502,14 +415,10 @@ function fillAnother() {
 
         <a-form-item label="加班时长">
           <div class="oa-overtime__duration">
-            <template v-if="serverDurationHours !== null">
-              <strong>{{ serverDurationHours }} 小时</strong>
-              <span class="oa-overtime__hint">服务端按起止之间的自然小时计算。</span>
-            </template>
-            <template v-else>
-              <strong>{{ localDurationHours > 0 ? `${localDurationHours} 小时` : '—' }}</strong>
-              <span class="oa-overtime__hint">本地即时回显（未取到服务端时长时显示），最终以服务端为准。</span>
-            </template>
+            <strong>{{ localDurationHours > 0 ? `${localDurationHours} 小时` : '—' }}</strong>
+            <span class="oa-overtime__hint">
+              按起止时间之间的自然小时即时回显，最终以服务端为准。
+            </span>
           </div>
         </a-form-item>
 
@@ -517,8 +426,8 @@ function fillAnother() {
           label="加班事由"
           name="reason"
           required
-          :help="fieldErrors.reason"
-          :validate-status="fieldErrors.reason ? 'error' : undefined"
+          :help="submitAttempted ? fieldErrors.reason : undefined"
+          :validate-status="submitAttempted && fieldErrors.reason ? 'error' : undefined"
         >
           <a-textarea
             v-model:value="draft.reason"
@@ -532,47 +441,6 @@ function fillAnother() {
           >
             {{ reasonLength }} / {{ REASON_MAX_LENGTH }}
             <span class="oa-overtime__hint">（按 Unicode 字符计数）</span>
-          </div>
-        </a-form-item>
-
-        <!-- 预计审批路径 -->
-        <a-form-item label="预计审批路径">
-          <div class="oa-overtime__preview">
-            <div class="oa-overtime__preview-head">
-              <span class="oa-overtime__preview-title">{{ PREVIEW_LABEL }}</span>
-              <span class="oa-overtime__hint oa-overtime__preview-note">{{ PREVIEW_NOTE }}</span>
-              <a-button
-                class="oa-overtime__refresh"
-                size="small"
-                :disabled="previewState === 'loading' || permissionDenied"
-                @click="loadPreview"
-              >
-                重新获取
-              </a-button>
-            </div>
-
-            <a-spin v-if="previewState === 'loading'" size="small" />
-
-            <template v-else-if="previewState === 'ok' && previewResult">
-              <ol v-if="previewNodes().length" class="oa-overtime__nodes">
-                <li v-for="(node, index) in previewNodes()" :key="index">
-                  <span class="oa-overtime__node-name">{{ node.nodeName }}</span>
-                  <span v-if="node.assigneeName" class="oa-overtime__node-assignee">
-                    {{ node.assigneeName }}
-                  </span>
-                </li>
-              </ol>
-              <span v-else class="oa-overtime__hint">服务端未返回预计节点。</span>
-            </template>
-
-            <template v-else-if="previewState === 'error'">
-              <span class="oa-overtime__preview-error">
-                获取预计审批路径失败：{{ previewError?.title }}。{{ previewError?.detail }}
-              </span>
-              <a-button class="oa-overtime__retry" size="small" @click="loadPreview">重试</a-button>
-            </template>
-
-            <span v-else class="oa-overtime__hint">选择加班类型与起止时间后自动获取。</span>
           </div>
         </a-form-item>
 
@@ -631,52 +499,5 @@ function fillAnother() {
 }
 .oa-overtime__counter--over {
   color: var(--oa-semantic-error);
-}
-.oa-overtime__preview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  background: var(--oa-bg-muted);
-  border-radius: var(--oa-radius);
-}
-.oa-overtime__preview-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.oa-overtime__preview-title {
-  color: var(--oa-semantic-warning);
-  font-size: var(--oa-font-small);
-}
-.oa-overtime__preview-note {
-  flex: 1 1 240px;
-}
-.oa-overtime__refresh {
-  margin-left: auto;
-}
-.oa-overtime__nodes {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--oa-text);
-}
-.oa-overtime__nodes li {
-  line-height: 1.8;
-}
-.oa-overtime__node-name {
-  margin-right: 8px;
-}
-.oa-overtime__node-assignee {
-  color: var(--oa-text-secondary);
-  font-size: var(--oa-font-small);
-}
-.oa-overtime__preview-error {
-  color: var(--oa-semantic-error);
-  font-size: var(--oa-font-small);
-}
-.oa-overtime__retry {
-  align-self: flex-start;
 }
 </style>
