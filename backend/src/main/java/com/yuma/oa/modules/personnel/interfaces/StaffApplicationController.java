@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class StaffApplicationController {
     private final EmployeeLoginService login;
+    private final com.yuma.oa.modules.approval.application.ApprovalOperations operations;
     private final StaffApplicationService submissions;
     private final StaffApplicationActionService actions;
     private final StaffApplicationQueries queries;
@@ -40,9 +41,10 @@ public class StaffApplicationController {
         return ApiResponse.success(queries.mine(StaffApplicationType.fromPath(type), login.current(Long.parseLong(jwt.getSubject())).id(), page, size));
     }
     @GetMapping("/todo")
-    @PreAuthorize("hasAuthority('leave.decide')")
+
     public ApiResponse<?> todo(@PathVariable String type, @AuthenticationPrincipal Jwt jwt,
             @RequestParam(defaultValue="1") long page, @RequestParam(defaultValue="20") int size) {
+        operations.requireTodoAccess(com.yuma.oa.modules.approval.application.ApprovalBusiness.from(type),login.current(Long.parseLong(jwt.getSubject())).id());
         return ApiResponse.success(queries.todo(StaffApplicationType.fromPath(type), login.current(Long.parseLong(jwt.getSubject())).employeeNo(), page, size));
     }
     @GetMapping("/done")
@@ -57,7 +59,7 @@ public class StaffApplicationController {
                 has(authentication,"ROLE_SYSTEM_ADMIN"), has(authentication,"leave.decide"), has(authentication,"leave.withdraw")));
     }
     @PostMapping("/tasks/{taskId}/complete")
-    @PreAuthorize("hasAuthority('leave.decide')")
+
     public ApiResponse<Void> complete(@PathVariable String type, @PathVariable String taskId,
             @AuthenticationPrincipal Jwt jwt, @RequestBody Decision decision) {
         var employee = login.current(Long.parseLong(jwt.getSubject()));

@@ -22,12 +22,21 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StaffApplicationQueries {
+    private final com.yuma.oa.modules.approval.application.ApprovalOperations operations;
     private final StaffApplicationMapper applications;
     public record Node(String nodeKey, String nodeName, String assigneeName) {}
     public record Summary(String applicationId, String businessType, String applicantId, String applicantName,
             String departmentName, String overtimeType, String startTime, String endTime, Long durationHours,
             LocalDate effectiveDate, String reason, String status, String submittedAt, Node currentNode, String taskId) {}
-    public record Event(String action, String actorName, String nodeName, String occurredAt, String comment) {}
+    public record Event(String action,String actorName,String nodeName,String occurredAt,String comment,
+            String targetEmployeeId,String targetEmployeeName,String taskKind) {
+        public Event(String action,String actorName,String nodeName,String occurredAt,String comment) {
+            this(action,actorName,nodeName,occurredAt,comment,null,null,null);
+        }
+        public Event(com.yuma.oa.modules.approval.application.ApprovalOperations.Event e) {
+            this(e.action(),e.actorName(),e.nodeName(),e.occurredAt(),e.comment(),e.targetEmployeeId(),e.targetEmployeeName(),e.taskKind());
+        }
+    }
     public record Detail(Summary application, String workSummary, String handoverPlan, List<Event> history,
             String currentTaskId, List<String> allowedActions) {}
     public record Done(Summary application, String taskId, String action, String handledAt, String comment) {}
@@ -50,12 +59,12 @@ public class StaffApplicationQueries {
         var row = row(type, id);
         boolean owner = row.applicantId() == actorId;
         boolean assigned = row.taskId() != null && actorNo.equals(row.assignee());
-        if (!owner && !assigned && !admin && applications.handled(id, actorId) == 0) throw new BusinessException(ErrorCode.FORBIDDEN);
+        if (!owner && !assigned && !admin && !operations.participated(com.yuma.oa.modules.approval.application.ApprovalBusiness.from(type.businessType),id,actorId)) throw new BusinessException(ErrorCode.FORBIDDEN);
         var history = new ArrayList<Event>();
         history.add(new Event("SUBMIT", row.applicantName(), null, format(row.createdAt()), null));
-        for (var event : applications.history(id)) history.add(new Event(event.action(), event.actorName(), event.nodeName(), format(event.occurredAt()), event.comment()));
+        history.addAll(operations.events(com.yuma.oa.modules.approval.application.ApprovalBusiness.from(type.businessType),id).stream().map(Event::new).toList());
         var allowed = new ArrayList<String>();
-        if (assigned && canDecide) { allowed.add("APPROVE"); allowed.add("REJECT"); }
+        if (assigned) allowed.addAll(operations.allowed(com.yuma.oa.modules.approval.application.ApprovalBusiness.from(type.businessType),row.taskId(),actorId));
         if (owner && canWithdraw && row.taskId() != null) allowed.add("WITHDRAW");
         return new Detail(summary(row, assigned), row.workSummary(), row.handoverPlan(), List.copyOf(history),
                 assigned ? row.taskId() : null, List.copyOf(allowed));
@@ -63,10 +72,11 @@ public class StaffApplicationQueries {
 
     public PageResult<Done> done(StaffApplicationType type, long actorId, long page, int size) {
         page(page, size);
-        var events = applications.done(type.businessType, actorId, size, (page - 1) * size);
+        var handledPage = operations.done(com.yuma.oa.modules.approval.application.ApprovalBusiness.from(type.businessType),actorId,page,size);
+        var events = handledPage.records();
         var records = events.stream().map(event -> new Done(summary(row(type, event.applicationId()), false), event.taskId(),
                 event.action(), format(event.occurredAt()), event.comment())).toList();
-        return new PageResult<>(page, size, applications.countDone(type.businessType, actorId), records);
+        return new PageResult<>(page, size, handledPage.total(), records);
     }
 
     private StaffApplicationMapper.Row row(StaffApplicationType type, long id) {

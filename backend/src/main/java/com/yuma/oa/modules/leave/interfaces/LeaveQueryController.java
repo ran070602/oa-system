@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class LeaveQueryController {
     private final LeaveQueryRepository queries;
     private final EmployeeLoginService login;
+    private final com.yuma.oa.modules.approval.application.ApprovalOperations operations;
     private final LeaveHistoryRepository history;
     private final LeaveActionService actions;
     public record Decision(String action, String comment) {}
@@ -42,7 +43,7 @@ public class LeaveQueryController {
         var employee = login.current(Long.parseLong(jwt.getSubject()));
         if ("done".equals(scope)) return ApiResponse.success(history.done(employee.id(), page, size));
         if (!"todo".equals(scope)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        if (!has(authentication, "leave.decide")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        operations.requireTodoAccess(com.yuma.oa.modules.approval.application.ApprovalBusiness.LEAVE,employee.id());
         return ApiResponse.success(queries.todo(employee.employeeNo(), page, size));
     }
 
@@ -56,7 +57,7 @@ public class LeaveQueryController {
 
     /** 核对当前任务归属后，在同一事务内记录审批事件并推进流程。 */
     @PostMapping("/approval-tasks/{taskId}/complete")
-    @PreAuthorize("hasAuthority('leave.decide')")
+
     public ApiResponse<Void> complete(@PathVariable String taskId, @RequestBody Decision decision, @AuthenticationPrincipal Jwt jwt) {
         var employee = login.current(Long.parseLong(jwt.getSubject()));
         actions.complete(taskId, employee.id(), employee.employeeNo(), employee.name(), decision.action(), decision.comment());

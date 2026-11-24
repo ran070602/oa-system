@@ -52,6 +52,138 @@ class StaffApplicationDatabaseIT {
     @MockitoSpyBean StaffApplicationMapper applications;
     private long applicant;
     private String applicantNo;
+    @Autowired com.yuma.oa.modules.approval.application.ApprovalOperations operations;
+    @Autowired com.yuma.oa.modules.expense.application.ExpenseService expenses;
+
+    @Test void beforeSignReturnsFreshTaskAndOrdinarySignerHasOnlyDecisionRights() {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.OVERTIME;
+        long id=submit(OVERTIME,overtime());String old=task(id);
+        operations.addSign(b,old,employee("E002"),employee("E006"),"BEFORE","核实");
+        String sign=task(id);
+        assertThat(sign).isNotEqualTo(old);
+        assertThat(operations.allowed(b,sign,employee("E006"))).containsExactly("APPROVE","REJECT");
+        operations.requireTodoAccess(b,employee("E006"));
+        complete(OVERTIME,sign,"E006");
+        assertThat(task(id)).isNotEqualTo(old).isNotEqualTo(sign);
+        assertCode(()->complete(OVERTIME,old,"E002"),"TASK_ALREADY_PROCESSED");
+        approve(OVERTIME,id,"E002");
+        assertThat(detail(OVERTIME,id).application().status()).isEqualTo("APPROVED");
+    }
+
+    @Test void afterSignIsIndependentFromApprovalAndDelaysFinalOutcome() {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.OVERTIME;
+        long id=submit(OVERTIME,overtime());
+        operations.addSign(b,task(id),employee("E002"),employee("E006"),"AFTER","核实");
+        assertThat(tasks.createTaskQuery().taskId(task(id)).singleResult().getAssignee()).isEqualTo("E002");
+        assertThat(detail(OVERTIME,id).history()).extracting(StaffApplicationQueries.Event::action).containsExactly("SUBMIT","ADD_SIGN_AFTER");
+        approve(OVERTIME,id,"E002");
+        assertThat(detail(OVERTIME,id).application().status()).isEqualTo("PENDING");
+        approve(OVERTIME,id,"E006");
+        assertThat(detail(OVERTIME,id).application().status()).isEqualTo("APPROVED");
+    }
+
+    @Test void transferAndReturnUseActualBusinessApproverAndResetRound() {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.RESIGNATION;
+        long id=submit(RESIGNATION,personnel(RESIGNATION));String old=task(id);
+        operations.transfer(b,old,employee("E002"),employee("E001"),"转交");
+        assertCode(()->complete(RESIGNATION,old,"E002"),"TASK_ALREADY_PROCESSED");
+        assertThat(queries.detail(RESIGNATION,id,employee("E002"),"E002",false,true,false).history()).hasSize(2);
+        approve(RESIGNATION,id,"E001");
+        operations.returnPrevious(b,task(id),employee("E009"),"请重审");
+        assertThat(tasks.createTaskQuery().taskId(task(id)).singleResult().getAssignee()).isEqualTo("E001");
+        assertThat(operations.allowed(b,task(id),employee("E001"))).contains("TRANSFER");
+        approve(RESIGNATION,id,"E001");approve(RESIGNATION,id,"E009");
+        assertThat(detail(RESIGNATION,id).application().status()).isEqualTo("APPROVED");
+    }
+
+    @Test void expenseSubmissionIsIdempotentAndRoutesThroughFinance() {
+        long department=jdbc.queryForObject("SELECT department_id FROM org_employee WHERE id=?",Long.class,applicant);
+        var request=new com.yuma.oa.modules.expense.domain.ExpenseRequest(department,new java.math.BigDecimal("123.45"),"办公用品",UUID.randomUUID().toString());
+        var receipt=expenses.submit(applicant,request);
+        assertThat(expenses.submit(applicant,request)).isEqualTo(receipt);
+        long id=Long.parseLong(receipt.applicationId());
+        String process=jdbc.queryForObject("SELECT process_instance_id FROM oa_expense_application WHERE id=?",String.class,id);
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.EXPENSE;
+        String first=tasks.createTaskQuery().processInstanceId(process).singleResult().getId();
+        operations.complete(b,first,employee("E002"),"E002","fixture","APPROVE",null);
+        var second=tasks.createTaskQuery().processInstanceId(process).singleResult();
+        assertThat(second.getAssignee()).isEqualTo("E012");
+        operations.complete(b,second.getId(),employee("E012"),"E012","fixture","APPROVE",null);
+        assertThat(expenses.detail(id,applicant,applicantNo,false,true).application().status()).isEqualTo("APPROVED");
+    }
+
+    @Test void competingSignRequestsConsumeOnlyOneTask() throws Exception {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.OVERTIME;
+        long id=submit(OVERTIME,overtime());String first=task(id);
+        var results=race(()->result(()->operations.addSign(b,first,employee("E002"),employee("E006"),"AFTER","核实")),
+                ()->result(()->operations.addSign(b,first,employee("E002"),employee("E007"),"BEFORE","核实")));
+        assertThat(results).containsExactlyInAnyOrder("ok","TASK_ALREADY_PROCESSED");
+        assertThat(operations.events(b,id)).hasSize(1);
+        actions.withdraw(OVERTIME,id,applicant,"fixture");
+        assertThat(detail(OVERTIME,id).application().status()).isEqualTo("WITHDRAWN");
+    }
+
+    @Test void independentOperationsHttpEnforcesActorAndSignerPermissions() throws Exception {
+        long id=submit(OVERTIME,overtime());String first=task(id);
+        String base="/api/v1/approval-operations/overtime/tasks/"+first;
+        String manager=bearer(employee("E002"));
+        String body=json.writeValueAsString(Map.of("targetEmployeeId",Long.toString(employee("E006")),"position","BEFORE","comment","核实"));
+        http.perform(post(base+"/add-sign").contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        http.perform(post(base+"/add-sign").header("Authorization",bearer(applicant)).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        assertThat(task(id)).isEqualTo(first);
+        http.perform(get(base+"/candidates").param("action","ADD_SIGN_BEFORE").param("keyword","E006").header("Authorization",manager))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.records[0].employeeNo").value("E006"));
+        http.perform(post("/api/v1/staff-applications/overtime/tasks/"+first+"/complete").header("Authorization",manager)
+                .contentType("application/json").content("{\"action\":\"TRANSFER\",\"comment\":\"转交\"}"))
+                .andExpect(status().isBadRequest());
+        http.perform(post(base+"/add-sign").header("Authorization",manager).contentType("application/json").content(body)).andExpect(status().isOk());
+        String signer=bearer(employee("E006"));
+        http.perform(get("/api/v1/staff-applications/overtime/todo").header("Authorization",signer)).andExpect(status().isOk());
+        http.perform(post("/api/v1/staff-applications/overtime/tasks/"+task(id)+"/complete").header("Authorization",signer)
+                .contentType("application/json").content("{\"action\":\"REJECT\",\"comment\":\"不同意\"}"))
+                .andExpect(status().isOk());
+        assertThat(detail(OVERTIME,id).application().status()).isEqualTo("REJECTED");
+        http.perform(get("/api/v1/staff-applications/overtime/done").header("Authorization",signer)).andExpect(status().isOk());
+    }
+
+    @Test void expenseHttpContractAndConcurrentIdempotency() throws Exception {
+        long department=jdbc.queryForObject("SELECT department_id FROM org_employee WHERE id=?",Long.class,applicant);
+        var request=new com.yuma.oa.modules.expense.domain.ExpenseRequest(department,new java.math.BigDecimal("88.50"),"办公用品",UUID.randomUUID().toString());
+        String base="/api/v1/expense-applications",token=bearer(applicant),body=json.writeValueAsString(request);
+        http.perform(post(base+"/preview").header("Authorization",token).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.estimatedNodes.length()").value(2));
+        var ids=race(()->expenses.submit(applicant,request).applicationId(),()->expenses.submit(applicant,request).applicationId());
+        assertThat(ids.getFirst()).isEqualTo(ids.get(1));
+        String id=ids.getFirst();
+        http.perform(post(base).header("Authorization",token).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.applicationId").value(id));
+        http.perform(get(base+"/"+id).header("Authorization",token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.application.requestedAmount").value("88.50"));
+        http.perform(get(base+"/"+id).header("Authorization",bearer(employee("E005")))).andExpect(status().isForbidden());
+        http.perform(post(base+"/"+id+"/withdraw").header("Authorization",token)).andExpect(status().isOk());
+        http.perform(get(base+"/"+id).header("Authorization",token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.application.status").value("WITHDRAWN"));
+    }
+
+    @Test void failedSignReplacementRollsBackAuditAndRestoresOriginalTask() {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.OVERTIME;
+        long id=submit(OVERTIME,overtime());String first=task(id);
+        doThrow(new IllegalStateException("injected task write failure")).when(tasks).saveTask(any(org.flowable.task.api.Task.class));
+        try {assertThatThrownBy(()->operations.addSign(b,first,employee("E002"),employee("E006"),"BEFORE","核实")).isInstanceOf(IllegalStateException.class);}
+        finally {reset(tasks);}
+        assertThat(task(id)).isEqualTo(first);
+        assertThat(operations.events(b,id)).isEmpty();
+        assertThat(operations.allowed(b,first,employee("E002"))).contains("ADD_SIGN_BEFORE","ADD_SIGN_AFTER");
+    }
+
+    @Test void invalidTargetsAndFirstNodeReturnLeaveTaskAndHistoryUnchanged() {
+        var b=com.yuma.oa.modules.approval.application.ApprovalBusiness.OVERTIME;
+        long id=submit(OVERTIME,overtime());String first=task(id);
+        assertCode(()->operations.transfer(b,first,employee("E002"),employee("E006"),"转交"),"APPROVER_UNAVAILABLE");
+        assertCode(()->operations.addSign(b,first,employee("E002"),applicant,"BEFORE","核实"),"APPROVER_UNAVAILABLE");
+        assertCode(()->operations.returnPrevious(b,first,employee("E002"),"重审"),"APPLICATION_STATE_CHANGED");
+        assertThat(task(id)).isEqualTo(first);assertThat(operations.events(b,id)).isEmpty();
+    }
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
         p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:3306/oa_auth_test");

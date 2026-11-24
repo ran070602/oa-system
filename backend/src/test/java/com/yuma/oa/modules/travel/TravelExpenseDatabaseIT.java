@@ -84,7 +84,7 @@ class TravelExpenseDatabaseIT {
                 assertThat(row.status()).isEqualTo("PENDING");
             });
             assertThat(queries.detail(id, 2, "E002", false, true, false).allowedActions())
-                    .containsExactly("APPROVE", "REJECT");
+                    .containsExactly("APPROVE", "REJECT", "TRANSFER", "ADD_SIGN_BEFORE", "ADD_SIGN_AFTER");
             assertThatThrownBy(() -> queries.detail(id, 5, "E005", false, true, false))
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                     .hasMessageContaining("403");

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class BusinessTripController {
     private final EmployeeLoginService login;
+    private final com.yuma.oa.modules.approval.application.ApprovalOperations operations;
     private final BusinessTripService trips;
     private final BusinessTripActionService actions;
     private final BusinessTripQueryRepository queries;
@@ -39,8 +40,9 @@ public class BusinessTripController {
 
     /** 查询当前员工有权办理的待办任务。 */
     @GetMapping("/todo")
-    @PreAuthorize("hasAuthority('leave.decide')")
+
     public ApiResponse<?> todo(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue="1") long page, @RequestParam(defaultValue="20") int size) {
+        operations.requireTodoAccess(com.yuma.oa.modules.approval.application.ApprovalBusiness.TRIP,login.current(Long.parseLong(jwt.getSubject())).id());
         return ApiResponse.success(queries.todo(login.current(Long.parseLong(jwt.getSubject())).employeeNo(),page,size));
     }
 
@@ -59,7 +61,7 @@ public class BusinessTripController {
 
     /** 核对当前任务归属后，在同一事务内记录审批事件并推进流程。 */
     @PostMapping("/tasks/{taskId}/complete")
-    @PreAuthorize("hasAuthority('leave.decide')")
+
     public ApiResponse<Void> complete(@AuthenticationPrincipal Jwt jwt, @PathVariable String taskId, @RequestBody Decision decision) {
         var employee = login.current(Long.parseLong(jwt.getSubject()));
         actions.complete(taskId,employee.id(),employee.employeeNo(),employee.name(),decision.action(),decision.comment());

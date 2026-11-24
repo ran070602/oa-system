@@ -81,7 +81,7 @@ class TravelDatabaseIT {
             var request = new BusinessTripRequest("OTHER", "上海", "北京", start, start.plusHours(72), null, "test", null, UUID.randomUUID().toString());
             var trip = trips.submit(3, request);
             var visible = queries.detail(Long.parseLong(trip.applicationId()),2,"E002",false,true,false);
-            assertThat(visible.allowedActions()).containsExactly("APPROVE","REJECT");
+            assertThat(visible.allowedActions()).containsExactly("APPROVE","REJECT","TRANSFER","ADD_SIGN_BEFORE","ADD_SIGN_AFTER");
             assertThat(queries.detail(Long.parseLong(trip.applicationId()),3,"E003",false,false,true).allowedActions()).containsExactly("WITHDRAW");
             assertThatThrownBy(() -> queries.detail(Long.parseLong(trip.applicationId()),5,"E005",false,true,false))
                     .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);

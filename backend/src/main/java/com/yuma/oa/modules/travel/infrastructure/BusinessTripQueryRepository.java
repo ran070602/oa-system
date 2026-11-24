@@ -15,13 +15,22 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class BusinessTripQueryRepository {
+    private final com.yuma.oa.modules.approval.application.ApprovalOperations operations;
     private final BusinessTripQueryMapper queries;
     public record Node(String nodeKey, String nodeName, String assigneeName) {}
     public record Summary(String applicationId, String businessType, String tripType, String applicantId,
             String applicantName, String departmentName, String departureCity, String destinationCity,
             String startTime, String endTime, long durationHours, String purpose, String status,
             String submittedAt, Node currentNode, String taskId) {}
-    public record Event(String action, String actorName, String nodeName, String occurredAt, String comment) {}
+    public record Event(String action,String actorName,String nodeName,String occurredAt,String comment,
+            String targetEmployeeId,String targetEmployeeName,String taskKind) {
+        public Event(String action,String actorName,String nodeName,String occurredAt,String comment) {
+            this(action,actorName,nodeName,occurredAt,comment,null,null,null);
+        }
+        public Event(com.yuma.oa.modules.approval.application.ApprovalOperations.Event e) {
+            this(e.action(),e.actorName(),e.nodeName(),e.occurredAt(),e.comment(),e.targetEmployeeId(),e.targetEmployeeName(),e.taskKind());
+        }
+    }
     public record Detail(Summary application, java.math.BigDecimal estimatedAmount, String remark,
             List<Event> history, String currentTaskId, List<String> allowedActions) {}
     public record Done(Summary application, String taskId, String action, String handledAt, String comment) {}
@@ -37,8 +46,9 @@ public class BusinessTripQueryRepository {
     /** 按办理时间查询当前员工的已办记录。 */
     public PageResult<Done> done(long actorId, long page, int size) {
         if (page < 1 || size < 1 || size > 100 || page > Long.MAX_VALUE / size) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        long total = queries.countDecisions(actorId);
-        var events = queries.decisions(actorId, size, (page - 1) * size);
+        var handledPage = operations.done(com.yuma.oa.modules.approval.application.ApprovalBusiness.TRIP,actorId,page,size);
+        long total = handledPage.total();
+        var events = handledPage.records();
         var records = new java.util.ArrayList<Done>();
         for (var event : events) {
             var summaries = query(null, null, event.applicationId(), 1, 1).records();
@@ -54,18 +64,16 @@ public class BusinessTripQueryRepository {
         var tasks = queries.tasks(id);
         boolean owner = applicationOwner.applicantId() == actorId;
         boolean assigned = !tasks.isEmpty() && actorNo.equals(tasks.getFirst().assignee());
-        long handled = queries.countHandled(id, actorId);
+        long handled = operations.participated(com.yuma.oa.modules.approval.application.ApprovalBusiness.TRIP,id,actorId) ? 1 : 0;
         if (!owner && !assigned && !admin && handled == 0) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var rows = query(null, null, id, 1, 1).records();
         if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var events = new java.util.ArrayList<Event>();
         var submission = queries.submission(id);
         if (submission != null) events.add(new Event("SUBMIT", submission.name(), null, formatLocal(submission.occurredAt()), null));
-        for (var event : queries.history(id)) {
-            events.add(new Event(event.action(), event.actorName(), event.nodeName(), formatLocal(event.occurredAt()), event.comment()));
-        }
+        events.addAll(operations.events(com.yuma.oa.modules.approval.application.ApprovalBusiness.TRIP,id).stream().map(Event::new).toList());
         var allowed = new java.util.ArrayList<String>();
-        if (assigned && canDecide) { allowed.add("APPROVE"); allowed.add("REJECT"); }
+        if (assigned) allowed.addAll(operations.allowed(com.yuma.oa.modules.approval.application.ApprovalBusiness.TRIP,tasks.getFirst().taskId(),actorId));
         if (owner && canWithdraw && !tasks.isEmpty()) allowed.add("WITHDRAW");
         return new Detail(rows.getFirst(),applicationOwner.amount(),applicationOwner.remark(),List.copyOf(events),assigned ? tasks.getFirst().taskId() : null,List.copyOf(allowed));
     }

@@ -1,76 +1,21 @@
 package com.yuma.oa.modules.travel.application;
 
-import com.yuma.oa.common.exception.BusinessException;
-import com.yuma.oa.common.exception.ErrorCode;
-import com.yuma.oa.modules.approval.infrastructure.flowable.FlowableTaskLockMapper;
-import com.yuma.oa.modules.travel.infrastructure.TravelExpenseActionMapper;
-import java.util.Map;
+import com.yuma.oa.modules.approval.application.ApprovalBusiness;
+import com.yuma.oa.modules.approval.application.ApprovalOperations;
 import lombok.RequiredArgsConstructor;
-import org.flowable.engine.RuntimeService;
-import org.flowable.engine.TaskService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-/** 按实例既定节点办理和撤回，兼容历史单级流程与新两级流程。 */
+/** 保留已有业务入口；常规决定与扩展动作共用锁、资格及 Flowable 流转规则。 */
 @Service
 @Profile("!test & !auth-only & !flowable-test")
 @RequiredArgsConstructor
 public class TravelExpenseActionService {
-    private final TravelExpenseActionMapper actions;
-    private final FlowableTaskLockMapper taskLocks;
-    private final RuntimeService runtime;
-    private final TaskService tasks;
-
-    /** 核对当前任务归属后，在同一事务内记录审批事件并推进流程。 */
-    @Transactional
-    public void complete(String taskId, long actorId, String actorNo, String actorName, String action, String comment) {
-        if (!"APPROVE".equals(action) && !"REJECT".equals(action)) throw invalid("action");
-        if (comment != null && comment.codePointCount(0, comment.length()) > 500) throw invalid("comment");
-        if ("REJECT".equals(action) && (comment == null || comment.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c)))) throw invalid("comment");
-        var task = tasks.createTaskQuery().taskId(taskId).singleResult();
-        if (task == null) { alreadyHandledOrForbidden(taskId, actorId); return; }
-        if (!actorNo.equals(task.getAssignee())) throw forbidden();
-        var ids = actions.lockForProcess(task.getProcessInstanceId());
-        if (ids.isEmpty()) throw forbidden();
-        // 锁读任务行：上面已经固定了本事务快照（MySQL REPEATABLE READ），普通重查仍会看到被并发撤回或办理掉的任务，
-        // 随后写引擎表会因外键失败返回 500，而不是约定的 409。锁读能看到最新已提交行，且上面的申请行锁让两条路径按同一顺序串行。
-        var liveAssignee = taskLocks.lockAssignee(taskId);
-        if (liveAssignee.isEmpty()) { alreadyHandledOrForbidden(taskId, actorId); return; }
-        if (!actorNo.equals(liveAssignee.getFirst())) throw forbidden();
-        actions.insertDecision(ids.getFirst(), actorId, actorName, action, taskId, task.getName(), comment);
-        String processId = task.getProcessInstanceId();
-        if ("REJECT".equals(action)) {
-            runtime.setVariable(processId, "leaveOutcome", "REJECTED");
-            runtime.deleteProcessInstance(processId, "REJECTED");
-        } else {
-            boolean finalTask = "secondApproval".equals(task.getTaskDefinitionKey()) || runtime.getVariable(processId, "secondApprover") == null;
-            if (finalTask) runtime.setVariable(processId, "leaveOutcome", "APPROVED");
-            tasks.complete(taskId);
-        }
+    private final ApprovalOperations operations;
+    public void complete(String taskId,long actorId,String actorNo,String actorName,String action,String comment) {
+        operations.complete(ApprovalBusiness.TRAVEL_EXPENSE,taskId,actorId,actorNo,actorName,action,comment);
     }
-
-    /** 锁定申请后校验申请人身份和流程状态，再撤回流程。 */
-    @Transactional
-    public void withdraw(long applicationId, long actorId, String actorName) {
-        var row = actions.lockApplication(applicationId);
-        if (row == null) throw new BusinessException(ErrorCode.NOT_FOUND, "报销单不存在");
-        if (row.applicantId() != actorId) throw forbidden();
-        String processId = row.processInstanceId();
-        if (processId == null || runtime.createProcessInstanceQuery().processInstanceId(processId).count() == 0) throw new BusinessException(ErrorCode.APPLICATION_STATE_CHANGED);
-        actions.insertWithdrawal(applicationId, actorId, actorName);
-        runtime.setVariable(processId, "leaveOutcome", "WITHDRAWN");
-        runtime.deleteProcessInstance(processId, "WITHDRAWN");
+    public void withdraw(long id,long actorId,String actorName) {
+        operations.withdraw(ApprovalBusiness.TRAVEL_EXPENSE,id,actorId);
     }
-
-    /** 按审批历史区分本人已处理的任务与不可办理的任务。 */
-    private void alreadyHandledOrForbidden(String taskId, long actorId) {
-        if (actions.countDecisions(taskId, actorId) > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
-        if (actions.countHistoricalAssignments(taskId, actorId) > 0) throw new BusinessException(ErrorCode.TASK_ALREADY_PROCESSED);
-        throw forbidden();
-    }
-    /** 构造无权执行业务操作的错误。 */
-    private BusinessException forbidden() { return new BusinessException(ErrorCode.FORBIDDEN); }
-    /** 构造带字段反馈的业务校验错误。 */
-    private BusinessException invalid(String field) { return new BusinessException(ErrorCode.INVALID_ARGUMENT, Map.of(field, "请检查字段")); }
 }
