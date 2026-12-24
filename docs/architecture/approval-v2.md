@@ -1,6 +1,18 @@
 # 审批 V2 自研引擎提案 · 历史参考
 
 > 自研任务状态机及以下迁移步骤已撤回。当前方案见 [Flowable 审批集成设计](flowable-integration.md)。
+>
+> **撤回的事实核对（2026-11，2026-11-24 复核）**：本文「拟议逻辑表」中的 `oa_flow_definition`、`oa_flow_version`、`oa_flow_node`、`oa_flow_binding` 等表从未创建——`database/01`–`21`、`23`、`24`（2026-11-24 按 `git ls-files database` 核对：已提交脚本 23 支；未提交的在建脚本不计入。2026-11-28 复核为 26 支，见下方补充标注）与 `backend/src/main/java` 中都不存在这些表名、`resolver_key`/`version_no` 等字段或对应解析器实现（`Select-String -Pattern 'oa_flow_definition|oa_flow_version|oa_flow_node|oa_flow_binding|resolver_key'` 在 `database/*.sql` 与 `backend/src/main/java` 下无命中）。现行实现改用 Flowable 7.2.0，仓库内已部署 `leave-v1`（`oaLeaveV1`）、`business-trip-v1`（`oaBusinessTripV1`）、`travel-expense-v1`（`oaTravelExpenseV1`）、`staff-application-v1`（`oaStaffApplicationV1`，`ff95bd8` 新增）四个流程定义（`backend/src/main/resources/approval-processes/`）。
+>
+> 下文全部是当时的设计与迁移方案，**不描述当前实现**；其中对 `oa_approval_instance` / `oa_approval_task` / `oa_approval_history` 现状的描述（唯一键、只追加触发器）仍与 `01_schema.sql` 一致。
+>
+> **历史文档，不再随功能演进更新（标注日 2026-11-22）**：本文写于 Flowable 接入之前，因此完全没有涉及 `19`（IM 单聊）、`20`（任务协同）、`21`（个人日程）三支脚本新增的 7 张表，也没有涉及 `collaboration`、`im`、`notification`、`search` 四个已有实现的模块；文中作为「兼容扩展」对象的 `oa_approval_instance` / `oa_approval_task` / `oa_approval_history` 仍是第一阶段遗留表，新流程不使用。上述范围之外的现状请查 [OA 架构 v1](architecture-v1.md)。本文不因此补写任何结论。
+>
+> **补充标注（2026-11-22，`0460c80`）**：审批人解析已统一到 `ApproverDirectory.resolveApprovers` 的七类业务路径（请假/加班一级、出差加总部负责人、差旅报销与费用报销加财务复核、转正/离职加 HR 负责人），未采用本文设想的 `resolver_key`／`resolver_version` 策略注册表——该注册表及本文「拟议逻辑表」中的 `oa_flow_*` 表至今都不存在，现行规则以 `OrganizationApproverDirectory` 代码为准，详见 [OA 架构 v1](architecture-v1.md)。`database/23_approval_finance_reviewers.sql` 只是给演示库的财务复核人补授已有 APPROVER 角色，不建表、不加列、不改本文提到的任何表结构。本文其余内容保持历史原文。
+>
+> **补充标注（2026-11-24，`ff95bd8`）**：此后又提交了 `24_staff_applications.sql`（`oa_staff_application`、`oa_staff_application_event` 两表，加班/转正/离职申请与操作记录）与新增的 `personnel` 模块，它们同样不在本文写作时的范围内；`24` 的两张表不使用本文设想的 `oa_flow_*` 结构，也没有建 `oa_approval_*` 关联行。七类审批路径中，`personnel` 已交付加班/转正/离职三个业务入口（`StaffApplicationService:64` 解析审批人、`:75` 以 `oaStaffApplicationV1` 启动），七类中只剩 EXPENSE（费用报销）没有业务入口。本文其余内容保持历史原文。
+>
+> **补充标注（2026-11-28，`c663781`）**：本轮又入库 `22_expense_application.sql`（`oa_expense_application`）、`25_approval_operations.sql`（`oa_approval_operation_event`）、`26_expense_application_event.sql`（`oa_expense_application_event`）三支脚本与 `expense` 模块，EXPENSE 从此也有业务入口（`ExpenseService:56` 解析审批人、`:66` 以 `oaExpenseV1` 启动）；`approval` 模块同时新增 `application/`（`ApprovalBusiness`、`ApprovalOperations`）与 `interfaces/`（`ApprovalOperationsController`），通用审批扩展动作（转办、前加签、后加签、回退）已实现并把审计写入 `oa_approval_operation_event`；已部署流程定义增至 5 个（新增 `oaExpenseV1`，`expense-v1.bpmn20.xml:3`）。已跟踪进库的数据库脚本现为 26 支（2026-11-28 按 `git ls-files database` 核对；上文 2026-11-24 口径的「23 支」是当时 `01`–`21`、`23`、`24` 的计数）。这些同样不在本文写作时的范围内，拟议的 `oa_flow_*` 表仍不存在，本文其余内容保持历史原文。
 
 ## V1 审查
 

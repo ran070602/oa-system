@@ -1,6 +1,6 @@
 # OA 产品设计总纲
 
-> 版本：v0.8｜最后更新：2026-11-12｜状态：持续讨论中
+> 版本：v0.15｜最后更新：2026-11-28｜状态：持续讨论中
 >
 > 定位：本文件是 OA 产品设计的决策基准。**只记录双方已经明确确认的事项**；尚未确定的方案放在「待讨论」，不得当作需求指派给 Agent。后续有新决定时更新本文件并保留变更记录。
 
@@ -18,7 +18,9 @@
 1. **工作台**：定位为**个人办公信息聚合与快捷操作中心**，不限于审批。**第一版使用固定的卡片式布局，只展示实际已开发的功能卡片**；未来扩展为可配置的个人工作台。此前示意图中的顶部信息卡片与下方业务卡片排版可作为视觉参考，具体卡片类型、数量和功能尚未确定。
 2. **审批中心**：发起申请、处理审批和查询审批记录。
 3. **企业通讯录**：员工、部门信息查询。具体可见字段和权限待确定。
-4. **个人中心**：保留为一级板块，具体功能待确定。
+4. **个人中心**：保留为一级板块。已实现查看本人资料与修改密码（见 [个人中心 V1 接口](../api/personal-center-v1.md)）；资料编辑等其余功能待确定。
+
+**代码核对（2026-11-22）**：员工端侧栏当前还提供任务协同（工作日报 / 协作任务 / 我的待办 / 我的日程）、通知中心和即时通讯入口（`frontend/src/router/navigation.ts:74-87`），全局搜索已前后端接入（详见第四节「已实现范围」）。这些入口是否固化为一级板块由后续产品决定，本节四条划分不变。
 
 ### 独立管理后台
 
@@ -58,9 +60,12 @@
 6. 转正
 7. 离职
 
-**开发次序：先完成请假的真实业务审批闭环，再逐类开发其余申请。** 其他六类的具体顺序尚未确定。
+**开发次序：先完成请假的真实业务审批闭环，再逐类开发其余申请。** 其他六类的具体顺序尚未确定。截至 2026-11-18 的代码核对：请假、出差和差旅报销（草稿、附件、提交审批）已实现，费用报销、加班、转正、离职仍待设计。个人中心的本人资料查询与修改密码已由前后端实现（见 [个人中心 V1 接口](../api/personal-center-v1.md)），资料编辑仍未提供。截至 2026-11-22 的再次代码核对：未新增上述七类申请，新增实现的是任务协同、通知中心、即时通讯与差旅报销一次提交，详见本节「已实现范围（按代码核对，2026-11-22）」。**同年同日另核对审批人解析（提交 `0460c80`）**：七类申请的审批路径已由公共解析器 `ApproverDirectory.resolveApprovers(申请人, 审批类型)` 一次实现——请假与加班固定一级，出差为直属审批人→总部负责人，差旅报销与费用报销为直属审批人→财务复核，转正与离职为直属审批人→HR 部门负责人；但只有请假、出差、差旅报销三类有完整业务入口，费用报销、加班、转正、离职仍无申请与办理接口。该口径**取代**旧文档的「请假 72 小时分级」与「差旅报销单级」，见 [七类业务审批规则](approval-routing-rules-2026-11.md)。**2026-11-28 第三次代码核对（提交 `c663781`）**：费用报销（`EXPENSE`）已落地——后端模块 `backend/src/main/java/com/yuma/oa/modules/expense/`、控制器 `ExpenseController`（`/api/v1/expense-applications`）、流程 `backend/src/main/resources/approval-processes/expense-v1.bpmn20.xml`、迁移 `database/22_expense_application.sql`／`database/26_expense_application_event.sql`，申请页路由 `/apply/expense`（`frontend/src/router/index.ts:41`），契约见 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)。至此**七类申请均已有申请与办理接口**；上文 2026-11-18、2026-11-22 与 2026-11-24 三次核对的原文按原样保留。
 
-请假规则见 [请假审批 V1 业务规则](请假审批V1业务规则.md)和[已确认规则补充](leave-v1-rules-addendum.md)。负责人后续确认：**驳回意见必填，同意意见选填**；业务规则文档中的“审批意见选填”尚未同步，应以此最新决定为准。接口评审稿见 [请假审批 V1 接口契约](../api/请假审批V1接口契约.md)，实际实现见 [接口实现说明](../api/leave-v1-implementation.md)。其他申请的规则仍待讨论。
+**2026-11-24 代码核对（提交 `ff95bd8` 后端、`4989b36` 前端）**：加班、转正、离职三类申请已从「待设计」变为**已落地**——后端模块 `backend/src/main/java/com/yuma/oa/modules/personnel/`、控制器 `StaffApplicationController`（`/api/v1/staff-applications/{type}`）、流程 `backend/src/main/resources/approval-processes/staff-application-v1.bpmn20.xml`、迁移 `database/24_staff_applications.sql`，前三个申请页与审批中心接入见 `frontend/src/router/index.ts:36-38`；契约与验证记录见 [加班、转正、离职申请接口 V1](../api/staff-applications-v1.md)、[后端验证记录](../testing/staff-applications-v1.md)。**费用报销仍未实现**（其业务代码与迁移均未提交，不计入已落地范围）。上文 2026-11-18 与 2026-11-22 两次核对的原文按原样保留。
+> **2026-11-28 代码核对更正（提交 `c663781`，本条为 2026-11-24 快照，原文不改）**：上句「费用报销仍未实现」已过时——费用报销（`EXPENSE`）已落地，见上一条与第四节「已实现范围」的 2026-11-28 增补。
+
+请假规则见 [请假审批 V1 业务规则](请假审批V1业务规则.md)和[已确认规则补充](leave-v1-rules-addendum.md)。负责人后续确认：**驳回意见必填，同意意见选填**，业务规则文档与实现已同步该决定（`backend/src/main/java/com/yuma/oa/modules/personnel/domain/StaffApplicationRequest.java:50-52`；提交 `c663781` 后请假办理由 `LeaveActionService` 转调公共 `ApprovalOperations`，原引用的 `LeaveActionService.java:27-29` 已随该提交失效）。接口评审稿见 [请假审批 V1 接口契约](../api/请假审批V1接口契约.md)，实际实现见 [接口实现说明](../api/leave-v1-implementation.md)。其他申请的规则仍待讨论。
 
 ### 产品功能地图与扩展方向
 
@@ -73,22 +78,40 @@
 | 组织、账号与权限    | 管理员工、部门、账号和角色权限   | 完整数据权限、管理功能及具体规则         |
 | 企业通讯录       | 提供员工和部门查询         | 展示字段、搜索与可见范围             |
 | 管理后台        | 与员工端同一前端工程、独立布局   | 首个上线版本功能与路由              |
-| 通知、考勤       | 作为后续 OA 能力方向      | 功能范围、业务规则及优先级            |
+| 通知、考勤       | 通知中心（站内消息）已实现，当前消息由任务协同事件产生；考勤仍为后续能力方向 | 通知触发范围（如审批结果）、考勤功能范围及优先级 |
 | 微信小程序、第三方接入 | 作为后续接入方向          | 对接对象、范围及开发时间；小程序优先级待重新确认 |
 
 动态表单和流程设计属于后续平台化讨论方向；管理员是否能够自助配置、发布或调整流程尚未决定。
 
 ### 企业通讯录
 
-- 作为普通员工端独立一级板块。具体展示字段、搜索及数据可见性规则待确定。
+- 作为普通员工端独立一级板块。部门树、在职员工列表与员工详情已实现（见 [组织通讯录接口 V1](../api/organization-contacts-v1.md)）；具体展示字段、搜索口径与数据可见性规则待确定。
+
+### 已实现范围（按代码核对，2026-11-22）
+
+本节只记录代码核对出的**已实现能力**，不新增产品决定；是否固化为一级板块、是否纳入首个上线版本仍由后续产品决定。
+
+- **任务协同**：工作日报（`/collab/reports`）、协作任务（`/collab/tasks`）、我的待办（`/collab/todos`）、我的日程（`/collab/schedules`）前后端均已实现，后端契约见 [任务协同后端 V1](../api/work-collaboration-v1.md)，前端路由见 `frontend/src/router/index.ts:38-41`、侧栏见 `frontend/src/router/navigation.ts:74-80`。**「我的待办」聚合的是任务协同事项，与审批中心的「待我处理」不是同一列表。**
+- **通知中心**：站内消息列表、未读数、单条已读与全部已读已实现（`backend/src/main/java/com/yuma/oa/modules/notification/NotificationController.java:21-42`，前端路由 `/notifications`）。当前消息由协作任务的分配与完成事件产生（`backend/src/main/java/com/yuma/oa/modules/notification/NotificationService.java:47-54`），尚未覆盖审批结果通知；契约见 [通知中心 V1](../api/notification-center-v1.md)。
+- **即时通讯**：员工单聊（会话、消息、撤回、已读、实时推送）已实现（`backend/src/main/java/com/yuma/oa/modules/im/ImController.java:23-63`，前端路由 `/im`）；群聊属后续批次，见 [即时通讯 V1](../api/im-v1.md)。
+- **全局搜索**：后端接口 `GET /api/v1/search` 已实现（`backend/src/main/java/com/yuma/oa/modules/search/GlobalSearchController.java:13-23`，契约见 [全局搜索 V1](../api/global-search-v1.md)）；前端入口已接入（提交 `cc1f2d8`）：顶栏输入即搜组件 `frontend/src/components/OaGlobalSearch.vue`、结果页路由 `/search`（`frontend/src/router/index.ts:43`）、请求客户端 `frontend/src/api/search.ts`。
+- **差旅报销提交**：支持一次请求同时提交报销单与附件（`POST /api/v1/travel-expenses` 的 `multipart/form-data` 分支，`backend/src/main/java/com/yuma/oa/modules/travel/interfaces/TravelExpenseController.java:49-56`），契约见 [差旅报销一次提交接口](../api/travel-expense-direct-submission.md)。
+- 相关数据库迁移脚本：`database/19_im_direct.sql`、`database/20_work_collaboration.sql`、`database/21_personal_schedule.sql`。后端包名已是 `com.yuma.oa`。审批路由批次另含演示库专用的 `database/23_approval_finance_reviewers.sql`：只为 `oa_auth_test` 的 E013、E014 补 `APPROVER` 角色以便财务复核，可重复执行；**正式部署不执行该脚本**，由管理员审核实际复核人后配置 RBAC，见 [七类业务审批规则](approval-routing-rules-2026-11.md)。
+- 仍未实现：费用报销、加班、转正、离职四类申请（其审批人路径已在公共解析器实现并由集成测试覆盖，但没有申请与办理接口），以及前加签、后加签、转办与回退。
+  > **2026-11-24 增补（本条为 2026-11-22 快照，原文不改）**：上句对加班、转正、离职已过时。三类申请的后端与前端分别由提交 `ff95bd8`、`4989b36` 落地（`modules/personnel`、`/api/v1/staff-applications/{type}`、`staff-application-v1.bpmn20.xml`、`database/24_staff_applications.sql`、`frontend/src/router/index.ts:36-38`），契约见 [加班、转正、离职申请接口 V1](../api/staff-applications-v1.md)。**费用报销仍未实现**（代码与迁移未提交）。前加签、后加签、转办与回退仍未实现，该部分不变。
+  > **2026-11-28 增补（提交 `c663781`，本条为 2026-11-22 快照，原文不改）**：上两句现已全部过时，本小节「仍未实现」的**四类申请与四类扩展动作均已落地**，改为如下记录。
+- **费用报销（`EXPENSE`，2026-11-28 按代码核对，提交 `c663781`）**：提交（`POST /api/v1/expense-applications`）、预览、本人列表、待办、已办、详情、办理、撤回均已实现（`backend/src/main/java/com/yuma/oa/modules/expense/interfaces/ExpenseController.java:17`）；字段为 `budgetDepartmentId`／`requestedAmount`／`expenseType`／`requestId`，金额以十进制字符串返回（`backend/src/main/java/com/yuma/oa/modules/expense/domain/ExpenseRequest.java:11-29`）；审批路径为直属审批人 → 财务复核（`backend/src/main/java/com/yuma/oa/modules/organization/infrastructure/OrganizationApproverDirectory.java:50`），流程定义 `oaExpenseV1`（`backend/src/main/resources/approval-processes/expense-v1.bpmn20.xml:3`），迁移 `database/22_expense_application.sql`、`database/26_expense_application_event.sql`；前端申请页路由 `/apply/expense`（`frontend/src/router/index.ts:41`，提交 `05b0433`）。**普通费用报销与差旅报销是不同端点与数据表，本批费用报销不提供附件接口。**
+- **通用审批扩展动作（转办、前加签、后加签、回退，2026-11-28 按代码核对，提交 `c663781`）**：七类业务共用入口 `/api/v1/approval-operations/{businessType}/tasks/{taskId}`，含 `candidates`／`transfer`／`add-sign`／`return-previous`（`backend/src/main/java/com/yuma/oa/modules/approval/interfaces/ApprovalOperationsController.java:14`、`:22`、`:27`、`:31`、`:35`），`businessType` 覆盖 leave／business-trip／travel-expense／expense／overtime／regularization／resignation（`backend/src/main/java/com/yuma/oa/modules/approval/application/ApprovalBusiness.java:8-14`）。同意/驳回仍走各业务原办理接口；**扩展动作不等于同意**。前端审批中心已接入并按 `allowedActions` 展示按钮（提交 `efe0b84`，`frontend/src/api/approval-operations.ts`）。规则见 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)，验证记录见 [通用审批操作和费用报销验证记录](../testing/approval-operations-progress.md)；独立审查与浏览器验收仍待执行。
+- 相关数据库迁移脚本（2026-11-28 补充）：本批新增 `database/22_expense_application.sql`、`database/25_approval_operations.sql`（通用操作审计表）、`database/26_expense_application_event.sql`；`database/README.md` 的执行顺序以该文件为准。
 
 ## 五、审批技术职责（既定方向）
 
 - **Flowable** 负责流程定义、流程实例、实际审批任务及流程流转。
 - **OA 业务模块** 负责不同申请的业务表单、业务数据、业务规则与用户界面。
 - 不再另行开发一套与 Flowable 平行的审批执行状态机。
-- 已完成两级审批技术验证；真实请假业务已有实现，完整前后端闭环的验收状态需以实际测试和用户验收记录为准。
+- 已完成两级审批技术验证；真实请假业务已有实现，出差与差旅报销复用同一引擎与办理链路（流程定义 `leave-v1`、`business-trip-v1`、`travel-expense-v1`，见 `backend/src/main/resources/approval-processes/`）。审批人不再按业务各写一套：七类业务统一走 `ApproverDirectory.resolveApprovers(申请人, 审批类型)`，请假与加班固定一级，出差追加总部负责人，报销追加财务复核，转正与离职追加 HR 负责人，见 [七类业务审批规则](approval-routing-rules-2026-11.md)。完整前后端闭环的验收状态需以实际测试和用户验收记录为准。（2026-11-28 按代码核对：流程定义目录现为五个——上列三个之外另有 `staff-application-v1.bpmn20.xml`（key `oaStaffApplicationV1`）与 `expense-v1.bpmn20.xml`（key `oaExpenseV1`），对应加班/转正/离职三类与费用报销。）
 - 前加签、后加签、转办、退回属于此前确认的审批能力方向，**尚未实现**；是否进入首个上线版本尚未确定。
+  > 2026-11-28 更新（提交 `c663781`，不改上文）：**前加签、后加签、转办、回退均已实现**，入口 `/api/v1/approval-operations/{businessType}/tasks/{taskId}`，七类业务共用；「是否进入首个上线版本」的产品决策仍未确定，但已不再是「尚未实现」。同意/驳回不在该入口内，仍走各业务原办理接口。规则摘要见第四节「已实现范围」的 2026-11-28 增补与 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)。
 - **保留现有员工、部门、账号、角色、权限及其关联数据模型**，不因审批功能再设计一套重复的 RBAC 关系。
 - 请假 V1 已确认的审批人解析与例外规则见业务规则及补充。账号角色权限与具体任务办理资格需要区分；任务以 Flowable 实际分配为依据。其他业务及未确认的例外规则仍待讨论。
 - **第一阶段审批流程由开发人员配置和维护**，不开发管理员可视化流程编辑器；后续是否提供管理员自助调整流程的能力另行讨论。
@@ -97,7 +120,7 @@
 
 1. 以认证、组织查询和请假审批为基础，完成请假申请、办理、结果与历史的真实闭环及验收。
 2. 在闭环基础上推进组织、权限、通讯录和其他业务申请；其他申请的具体顺序待确认。工作台首版只显示实际已开发的固定卡片。
-3. 后续讨论审批平台化和前后加签、转办、回退等能力的范围、规则和顺序；首个上线版本是否包含这些能力尚未确定。
+3. 后续讨论审批平台化和前后加签、转办、回退等能力的范围、规则和顺序；首个上线版本是否包含这些能力尚未确定。（2026-11-28 按代码核对：这四项能力的**功能实现**已完成，本条剩下的是「进入哪个版本、适用时机与组合边界」的产品决策。）
 4. 按产品决策逐步规划通知、考勤及其他 OA 能力，以及小程序和第三方接入；具体优先级待确认。
 5. 安全、测试和数据库迁移贯穿各阶段；部署、备份、监控与交付随上线准备逐步完善，具体上线范围另行确认。
 
@@ -109,7 +132,7 @@
 
 - 后续是否提供**管理员自助配置、发布和调整审批流**的功能，以及七类业务如何关联流程、如何处理版本变化，仍待讨论；**第一阶段由开发人员配置流程**已确定。
 - 管理后台已确定与普通员工端共用同一个 Vue 工程、采用独立布局；具体路由地址、是否未来独立部署尚未确定。
-- 请假 V1 已确认的审批人和审批动作见业务规则。其他业务的审批人规则、组织负责人变动后的处理及未确认的审批动作边界仍待讨论。
+- 七类业务的审批人路径已由负责人确认并经代码实现，见 [七类业务审批规则](approval-routing-rules-2026-11.md)；其中费用报销、加班、转正、离职尚无业务表单与申请/办理接口，其表单字段、与在职状态的联动及相关业务流程仍待讨论。（2026-11-24 代码核对更正：**加班、转正、离职**三类已有业务表单与申请、办理接口，见 [加班、转正、离职申请接口 V1](../api/staff-applications-v1.md)；**费用报销仍未实现**，其表单字段、与在职状态的联动仍待讨论。原文按原样保留。）（2026-11-28 代码核对更正：**费用报销（`EXPENSE`）亦已实现**，见 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)；至此七类申请均有业务表单与申请/办理接口。仍待讨论的是表单字段细化、与在职状态的联动，以及审批结果是否/如何自动影响员工档案与账号状态。原文按原样保留。）审批人离职或停用、组织负责人变动后的处理，以及未确认的审批动作边界仍待讨论。（2026-11-28 按代码核对：**加签、转办、回退的动作边界已有实现口径**——每节点每轮转办一次、前后加签合计一次、回退仅二级业务节点可退回上一级实际同意人、加签人只能同意/驳回；规则见 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)。是否纳入首个上线版本仍待产品决定。）
 - 工作台首版具体卡片种类、非审批待办与消息的数据来源，以及未来个性化配置的具体方式。
 - 企业通讯录可见信息及隐私权限；个人中心具体功能。
 - 请假 V1 已确认的字段和规则见业务规则。其他六类申请的字段、业务规则、审批路径及优先级仍待讨论。
@@ -160,6 +183,7 @@
 - **已确认：** 表单及业务校验由 OA 承担，Flowable 负责流程定义、版本、实际任务和流转；不得建立与引擎竞争的执行状态机。首阶段流程由开发人员配置维护。
 - 请假 V1 的已确认规则见[业务规则](请假审批V1业务规则.md)及[规则补充](leave-v1-rules-addendum.md)；驳回意见必填、同意意见选填的后续决定以本总纲第四节为准。
 - **后续方向：** 前加签、后加签、转办、回退上一业务审批节点；一次加签一名员工。委托和代办暂不开发。具体适用时机与组合边界仍待设计。
+  > 2026-11-28 按代码核对（提交 `c663781`）：本节所列为「产品方向」，其中**前加签、后加签、转办、回退的功能实现已完成**（七类业务共用 `/api/v1/approval-operations/{businessType}/tasks/{taskId}`），「具体适用时机与组合边界仍待设计」一句仍然成立（当前实现口径为每节点每轮转办一次、前后加签合计一次、加签人只能同意或驳回）。**「委托和代办暂不开发」不变**——本次实现的是转办（transfer）与加签，不是委托或代办。规则见 [通用审批扩展与费用报销实现](../api/approval-operations-implementation.md)。
 - **待讨论：** 动态表单、配置化校验、流程设计器及管理员自助发布；并行会签、子流程、超时和版本治理是否需要以及何时实施。规则管理不预设引入独立规则引擎。
 
 ### 9.5 业务能力域
@@ -167,10 +191,10 @@
 | 对象与能力 | 现有产品方向 | 依赖与待决边界 |
 | --- | --- | --- |
 | 员工、组织和账号 | 员工档案、部门、账号与权限 | 完整维护和数据权限规则待定 |
-| 申请与审批 | 请假先行；出差、差旅报销、费用报销、加班、转正、离职逐类设计 | 依赖身份、组织、权限及流程；后六类顺序和规则待定 |
+| 申请与审批 | 请假先行；出差、差旅报销、费用报销、加班、转正、离职逐类设计 | 依赖身份、组织、权限及流程；后六类顺序和规则待定。**2026-11-28 按代码核对：七类均已有申请与办理接口**（费用报销由提交 `c663781` 落地），「逐类设计」的规则细化与上线范围仍待产品决定 |
 | 员工工作台与通讯录 | 聚合实际已开发功能；查询员工和部门 | 首版卡片、字段与可见性待定 |
 | 管理后台 | 员工、部门、账号和角色权限维护 | 首个上线版本的具体功能待定 |
-| 通知、考勤 | 后续能力方向 | 与业务事件的关系、规则和优先级待定 |
+| 通知、考勤 | 通知中心（站内消息）已实现，当前由任务协同事件触发；考勤仍为后续方向 | 与业务事件（如审批结果）的关系、规则和优先级待定 |
 | 公文、合同、采购、知识、报表等 | 候选能力，尚未纳入已确认范围 | 是否建设、对象与依赖均待讨论 |
 
 ### 9.6 集成与开放
@@ -199,3 +223,10 @@
 | 日期 | 版本 | 记录 |
 | --- | --- | --- |
 | 2026-11-12 | v0.8 | 增加覆盖定位、结构、组织权限、流程、业务、集成、体验、安全和治理的框架；保留未决内容，不新增已确认业务需求。 |
+| 2026-11-18 | v0.9 | 依代码核对同步已实现范围：请假、出差、差旅报销（草稿、附件、提交审批）与组织通讯录已实现；驳回意见必填已在实现与业务规则文档同步；其余六类申请顺序、通讯录可见性等仍未决。未新增已确认需求。 |
+| 2026-11-19 | v0.10 | 依代码核对补记：个人中心本人资料查询与修改密码接口已实现（前端尚未接入），对应接口文档为 api/personal-center-v1.md。未新增已确认需求。 |
+| 2026-11-20 | v0.11 | 依代码核对补记：个人中心前端已接入本人资料查询与修改密码（提交 23ede8c），资料编辑仍未提供；排版稿目录已移出版本库。产品范围未变，未新增已确认需求。 |
+| 2026-11-22 | v0.12 | 依代码核对补记已实现范围（新增「已实现范围」小节）：任务协同（工作日报 / 协作任务 / 我的待办 / 我的日程）、通知中心（站内消息，当前由任务协同事件触发）、即时通讯（员工单聊）均已前后端实现；全局搜索后端接口已实现、前端入口未接入；差旅报销支持一次请求同时提交报销单与附件；对应迁移脚本 19/20/21；后端包名为 `com.yuma.oa`。费用报销、加班、转正、离职仍未实现。未新增已确认需求。 |
+| 2026-11-22 | v0.13 | 依代码核对同步两项已落地事实：①提交 `cc1f2d8` 后全局搜索前端已接入（顶栏输入即搜、`/search` 结果页、`frontend/src/api/search.ts`），上一条「前端入口未接入」的记载相应过时；②提交 `0460c80` 落地七条业务审批路由策略，审批人统一由 `ApproverDirectory.resolveApprovers(申请人, 审批类型)` 解析，**取代**旧文档「请假 72 小时分级」与「差旅报销单级」口径：请假与加班固定一级，出差为直属→总部，报销为直属→财务复核，转正/离职为直属→HR。新增迁移脚本 `database/23_approval_finance_reviewers.sql`，新增集成测试 `ApprovalRoutingDatabaseIT`。费用报销、加班、转正、离职仍无业务入口；产品范围未变，未新增已确认需求。 |
+| 2026-11-24 | v0.14 | 依代码核对更正：提交 `ff95bd8`（后端）与 `4989b36`（前端）落地**加班、转正、离职**三类申请——模块 `modules/personnel`、控制器 `/api/v1/staff-applications/{type}`、流程 `staff-application-v1.bpmn20.xml`、迁移 `database/24_staff_applications.sql`，申请页路由 `/apply/overtime`、`/apply/regularization`、`/apply/resignation`；因此上文「加班、转正、离职仍待设计／仍无接口」的表述已过时，按日期化标注更正。**费用报销（`EXPENSE`）仍未实现**，其代码与迁移未提交，仍属待设计。七类业务审批路径本身未变化；产品范围未变，未新增已确认需求。 |
+| 2026-11-28 | v0.15 | 依代码核对更正两项已落地事实（提交 `c663781`）：①**费用报销（`EXPENSE`）已实现**——模块 `modules/expense`、端点 `/api/v1/expense-applications`、流程 `expense-v1.bpmn20.xml`（`oaExpenseV1`）、迁移 `database/22_expense_application.sql` 与 `database/26_expense_application_event.sql`，前端申请页 `/apply/expense`（提交 `05b0433`）；因此上文「费用报销仍未实现／仍无业务入口」的表述已过时，按日期化标注更正，并**至此七类申请均有业务入口**。②**通用审批扩展动作已实现**——转办、前加签、后加签、回退共用一个入口 `/api/v1/approval-operations/{businessType}/tasks/{taskId}`（`candidates`／`transfer`／`add-sign`／`return-previous`），七类业务共用，另含迁移 `database/25_approval_operations.sql`；因此上文「前加签、后加签、转办与回退尚未实现」的表述已过时；前端审批中心已接入（提交 `efe0b84`，`frontend/src/api/approval-operations.ts`）。另同步：前端申请页已移除「预计审批路径」展示（提交 `0a3a032`）——后端预览端点仍在，属可选能力；工作台「待办事项」改为真实接口（提交 `757753d`）。七类业务审批路径与产品范围均未变化，未新增已确认需求；扩展动作是否进入首个上线版本仍待产品决定。 |

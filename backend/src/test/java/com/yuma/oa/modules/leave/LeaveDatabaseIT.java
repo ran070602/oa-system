@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.leave;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.modules.leave.application.LeaveSubmissionService;
 import java.time.OffsetDateTime;
@@ -38,16 +39,14 @@ class LeaveDatabaseIT {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
-        p.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
-        p.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(p);
         p.add("flowable.database-schema-update", () -> "true");
         p.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
         p.add("oa.auth.web-origin", () -> "http://localhost:5173");
     }
 
     @Test void createsAndRollsBackBothBusinessAndProcess() {
-        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("oa_auth_test");
+        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo(IntegrationDatabase.SCHEMA);
         if ("1".equals(System.getenv("OA_LEAVE_IT_EXPECT_UTC"))) assertThat(java.time.ZoneId.systemDefault().getRules().getOffset(java.time.Instant.now())).isEqualTo(java.time.ZoneOffset.UTC);
         assertThat(jdbc.queryForObject("SELECT TIMESTAMPDIFF(MINUTE, UTC_TIMESTAMP(), NOW())", Integer.class)).isEqualTo(480);
         assertThat(engine.getTransactionManager()).isSameAs(transactions);

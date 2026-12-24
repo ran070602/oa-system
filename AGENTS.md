@@ -29,10 +29,10 @@ OA-System 是一套面向企业内部的协同办公系统，最终要**正式�
 
 | 目录 | 技术栈 |
 |---|---|
-| `backend/` | Java 21 + Spring Boot 3.5.16（模块化单体）+ MyBatis-Plus 3.5.18 + MySQL 8 + Flowable 审批引擎；Maven 3.9.4 构建 |
+| `backend/` | Java 21 + Spring Boot 3.5.16（模块化单体）+ MyBatis-Plus 3.5.18 + MySQL 8 + Flowable 7.2.0 审批引擎；Maven 3.9.4 构建 |
 | `frontend/` | Vue 3.5 + TypeScript 6 + Vite 8 + Vue Router 4 + Pinia 4；UI 统一 **Ant Design Vue 4.2.6**；测试 Vitest 5 + Playwright 1.64 |
 | `database/` | MySQL 8.0.16+ 初始化脚本，手工按序执行 |
-| `docs/` | 架构与测试文档 |
+| `docs/` | 架构、接口、产品、前端与测试文档 |
 
 - Java 编译目标为 21，当前开发环境可用 JDK 25；**JDK 21 真实环境验收单独跟踪**。
 - 依赖版本一律以 `backend/pom.xml` 为准，不要凭记忆写版本号。
@@ -56,18 +56,22 @@ oa-system/
 │  ├─ src/assets/styles/  全局样式（含 Element Plus 兼容层）
 │  └─ tests/              单元测试与浏览器交互测试
 ├─ database/              MySQL 初始化与校验脚本
-├─ design-mockups/        排版稿（HTML/CSS）与落地后真实页面截图，不参与构建
 └─ docs/
+   ├─ api/                接口契约与接口实现说明
    ├─ architecture/       架构、审批流程设计
-   ├─ frontend/           前端专项规范（含 ant-design-vue.md）
-   └─ testing/            联调与冒烟测试
+   ├─ development/        前后端协作与验收规范
+   ├─ frontend/           前端专项规范（含 ant-design-vue.md）与 UI 验证记录
+   ├─ production/         产品设计与业务规则
+   └─ testing/            联调、冒烟与验收测试记录
 ```
+
+`design-mockups/` 目录（含排版稿 HTML/CSS 与落地后页面截图）已移出版本库（提交 `aa3f9b8`，`.gitignore` 忽略该目录）：本地可以保留副本，但不参与构建，文档也不再引用其中的文件。`docs/frontend/mockups/` 下的页面截图仍随文档一起版本管理。
 
 ## 4. 架构与业务边界
 
-- 单仓库管理前后端。后端位于 `backend/`，采用 Spring Boot 单 Maven 工程，七个业务模块按 Java package 组织。数据库脚本归入 `database/`，项目文档归入 `docs/`，Vue 3 PC 前端位于 `frontend/`。
+- 单仓库管理前后端。后端位于 `backend/`，采用 Spring Boot 单 Maven 工程，十三个业务模块按 Java package 组织（`organization`、`system`、`leave`、`travel`、`expense`、`personnel`、`collaboration`、`im`、`notification`、`search`、`approval` 已按需分层实现；`attendance`、`integration` 仍是占位 `package-info.java`）。数据库脚本归入 `database/`，项目文档归入 `docs/`，Vue 3 PC 前端位于 `frontend/`。
 - **Flowable 管理流程定义、版本、运行位置、任务、办理人、推进和引擎历史；OA 管理业务表单、组织权限、待办和已办的业务接口、审计与通知。审批执行状态以引擎为准，禁止另建并行状态机。**
-- 当前优先打通员工登录、组织查询与审批人选择、请假与流程实例关联、待办办理和 PC 页面。两级审批测试接口仅用于技术验证。加签、转办和回退按后续里程碑实施。
+- 当前已落地员工登录与会话刷新、组织查询与审批人选择、七类业务申请与审批（请假 / 出差 / 差旅报销 / 费用报销 / 加班 / 转正 / 离职；报销支持一次请求同时提交单据与附件）、待办与已办办理、组织通讯录、个人中心资料与修改密码、任务协同（工作日报 / 协作任务 / 我的待办 / 我的日程）、通知中心、即时通讯（员工单聊）与全局搜索，以及工作台、审批中心与上述模块的 PC 页面。审批人由 `ApproverDirectory.resolveApprovers(申请人, 审批类型)` 统一解析，七类业务的路径见 [七类业务审批规则](docs/production/approval-routing-rules-2026-11.md)；该规则**取代**旧文档中「请假 72 小时分级」与「差旅报销单级」的口径（请假与加班固定一级，报销为直属负责人 → 财务复核）。通用审批扩展动作（转办、前加签、后加签、回退）已实现，入口是 `/api/v1/approval-operations/{businessType}/tasks/{taskId}`，见 [通用审批扩展与费用报销实现](docs/api/approval-operations-implementation.md)。`/api/dev/flowable/**` 与 `flowable-test` 下的两级审批流程仅用于技术验证，不是正式业务接口。
 
 ## 5. 动手前检查清单（每次任务都做）
 

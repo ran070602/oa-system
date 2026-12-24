@@ -1,5 +1,6 @@
 package com.yuma.oa;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.yuma.oa.modules.system.infrastructure.AuthSessionMapper;
 import java.sql.DriverManager;
 import java.time.LocalDateTime;
@@ -17,10 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIfEnvironmentVariable(named = "OA_AUTH_IT", matches = "1")
 class AuthSessionDatabaseTest {
     @Test void sessionMapperPersistsRotatesAndRevokesInsideRollbackOnlyTransaction() throws Exception {
-        String url = "jdbc:mysql://127.0.0.1:3306/oa_auth_test";
-        String username = System.getenv("OA_AUTH_IT_USERNAME");
-        String password = System.getenv("OA_AUTH_IT_PASSWORD");
-        if (username == null || password == null) throw new IllegalStateException("Isolated test credentials are required");
+        String url = IntegrationDatabase.jdbcUrl();
+        String username = IntegrationDatabase.username();
+        String password = IntegrationDatabase.password();
         var dataSource = new UnpooledDataSource("com.mysql.cj.jdbc.Driver", url, username, password);
         var config = new Configuration(new Environment("oa-auth-isolated", new JdbcTransactionFactory(), dataSource));
         config.addMapper(AuthSessionMapper.class);
@@ -30,7 +30,7 @@ class AuthSessionDatabaseTest {
             try {
                 try (var statement = connection.createStatement(); var result = statement.executeQuery("SELECT DATABASE()")) {
                     assertThat(result.next()).isTrue();
-                    assertThat(result.getString(1)).isEqualTo("oa_auth_test");
+                    assertThat(result.getString(1)).isEqualTo(IntegrationDatabase.SCHEMA);
                 }
                 long userId;
                 try (var statement = connection.createStatement(); var result = statement.executeQuery("SELECT id FROM sys_user ORDER BY id LIMIT 1")) {

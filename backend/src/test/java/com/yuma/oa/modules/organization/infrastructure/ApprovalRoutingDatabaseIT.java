@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.organization.infrastructure;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.yuma.oa.modules.organization.application.ApproverDirectory;
 import com.yuma.oa.modules.organization.application.ApproverDirectory.ApprovalType;
 import com.yuma.oa.modules.leave.application.LeaveSubmissionService;
@@ -44,9 +45,7 @@ class ApprovalRoutingDatabaseIT {
     @Autowired org.springframework.test.web.servlet.MockMvc mvc;
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url",()->"jdbc:mysql://127.0.0.1:"+Integer.getInteger("oa.it.mysql.port",3306)+"/oa_auth_test");
-        p.add("spring.datasource.username",()->System.getenv("OA_AUTH_IT_USERNAME"));
-        p.add("spring.datasource.password",()->System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(p);
         p.add("flowable.database-schema-update",()->"true");
         p.add("AUTH_JWT_SECRET",()->Base64.getEncoder().encodeToString(new byte[32]));
         p.add("oa.auth.web-origin",()->"http://localhost:5173");
@@ -57,7 +56,7 @@ class ApprovalRoutingDatabaseIT {
     }
     @ParameterizedTest @MethodSource("matrix")
     void routesAndRollsBack(ApprovalType type, int applicant) {
-        assertThat(jdbc.queryForObject("SELECT DATABASE()",String.class)).isEqualTo("oa_auth_test");
+        assertThat(jdbc.queryForObject("SELECT DATABASE()",String.class)).isEqualTo(IntegrationDatabase.SCHEMA);
         var processId = new String[1];
         var requestId = UUID.randomUUID().toString();
         new TransactionTemplate(transactions).executeWithoutResult(tx -> {

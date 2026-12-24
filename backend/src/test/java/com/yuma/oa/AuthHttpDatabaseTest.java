@@ -1,5 +1,6 @@
 package com.yuma.oa;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -27,9 +28,7 @@ class AuthHttpDatabaseTest {
 
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:3306/oa_auth_test");
-        properties.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
-        properties.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(properties);
         properties.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
         properties.add("oa.auth.web-origin", () -> ORIGIN);
     }

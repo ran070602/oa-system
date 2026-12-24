@@ -17,6 +17,23 @@
 > 上一轮在真实浏览器里测到的「antd 计算样式 = 品牌色」等证据已随页面删除而**不可复现**，
 > 报告中不做为本轮结论使用。
 
+> **历史记录（2026-11-05）**：本文是当时的验证快照，结论与日期均未改动。此后代码已变化，
+> 以下两处描述的是当时状态而非当前状态：
+> (1) §3d 的「产品里唯一使用的 antd 组件是 `a-config-provider`、全仓库 `<a-*>` 标签只有一处」
+> —— 当前 `frontend/src/**/*.vue` 已有 503 处 `<a-*` 标签、分布在 40 个 `.vue` 文件里
+> （`Select-String '<a-[a-z]'` 统计）；
+> 全局主题 provider 仍只有 `src/theme/OaThemeProvider.vue:20` 一处，
+> 另有 `src/layouts/AppLayout.vue:180` 的深色侧栏局部 `<a-config-provider>` 例外。
+> (2) §4.4 的 `frontend/tests` 目录清单 —— `runtime.spec.ts`、`mock-auth.spec.ts` 已删除，
+> 现有单元用例共 **22 个** `.spec.ts`：`access`、`antd-integration`、`approval-merge`、
+> `approval-operation`、`auth-store`、`collaboration`、`contacts-api`、`expense`、`http-auth`、
+> `im-store`、`im-utils`、`leave-api`、`leave-rules`、`login-view`、`notification-store`、
+> `notification-utils`、`organization`、`profile-rules`、`search-utils`、`staff-application`、
+> `theme-css-variables`、`travel-errors`
+> （另有 `tests/e2e/`（含全局搜索的 `search.spec.ts`、人事三类的 `staff-applications.spec.ts`、
+> 审批扩展动作的 `approval-operations.spec.ts`、费用报销的 `expense-apply.spec.ts`）、
+> `tests/production/`、`tests/real/`，由各自的 npm 脚本或手工运行）。
+
 ---
 
 ## 0. 结论总表

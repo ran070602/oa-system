@@ -20,4 +20,6 @@
 
 收到 `{"type":"CHANGED"}` 后刷新会话列表和未读数，并更新当前会话已加载的消息页。建立或重建连接时收到 READY 后也执行同样的同步。用 `after` 补新消息，并重新查询已加载区间以更新撤回和已读状态。WebSocket 通知可合并，MySQL 中提交的消息才是记录依据。消息发送失败时保留内容和原 `clientMessageId` 重试。
 
-验收时用两名测试员工验证单聊只生成一次、对方即时收到提醒、阅读后发送方看到已读、撤回后双方显示撤回提示、离线重连补齐。第三名员工访问该会话应收到 404。后端隔离库用例通过 `OA_IM_IT=1` 启用，使用既有 `OA_AUTH_IT_USERNAME` 和 `OA_AUTH_IT_PASSWORD`，在 `backend` 执行 `mvn -B -ntp -Dtest=ImDatabaseIT test`。
+验收时用两名测试员工验证单聊只生成一次、对方即时收到提醒、阅读后发送方看到已读、撤回后双方显示撤回提示、离线重连补齐。第三名员工访问该会话应收到 404。后端隔离库用例通过 `OA_IM_IT=1` 启用，使用专用库凭据 `OA_DB_IT_USERNAME` 和 `OA_DB_IT_PASSWORD`，在 `backend` 执行 `mvn -B -ntp -Dtest=ImDatabaseIT test`。
+
+准备步骤见 [后端集成测试数据库](../testing/integration-database.md)。

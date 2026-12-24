@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.im;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import static org.assertj.core.api.Assertions.*;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -43,9 +44,7 @@ class ImDatabaseIT {
 
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
-        properties.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
-        properties.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(properties);
         properties.add("AUTH_JWT_SECRET", () -> Base64.getEncoder().encodeToString(new byte[32]));
         properties.add("oa.auth.web-origin", () -> ORIGIN);
     }

@@ -33,7 +33,7 @@
 需要在新环境安装时：
 
 ```powershell
-cd D:\workspace\oa-system-frontend\frontend
+cd D:\workspace\oa-system\frontend
 npm.cmd install
 ```
 
@@ -92,6 +92,9 @@ import OaThemeProvider from './theme/OaThemeProvider.vue'
 ```
 
 **规则：业务页面不得再包 `<a-config-provider>`，也不得在页面里覆盖主题令牌。**
+唯一的例外是应用外壳自己：`AppLayout.vue` 在深色侧边栏内部再包一层
+`<a-config-provider :theme="oaSiderMenuTheme">`，只为侧栏这块深色表面提供菜单变体主题
+（`tokens.ts` 已注明该例外，业务页面不要效仿）。
 需要新的视觉常量时改 `tokens.ts`，不要就地写 CSS。
 
 ### 2.2 `oaTheme` 的结构
@@ -114,17 +117,27 @@ export const oaTheme: ThemeConfig = {
 
 | 导出 | 内容 |
 |---|---|
-| `oaBrand` | `primary` / `primaryHover` / `primaryActive` / `primarySoft` / `primarySofter` / `primaryBorder` / `navy` / `navyDeep` |
+| `oaBrand` | `primary` / `primaryHover` / `primaryActive` / `primarySoft` / `primarySofter` / `primaryBorder` / `navy` / `navyDeep` / `onPrimary` |
 | `oaSemantic` | `success` / `successSoft` / `successBorder` / `warning` / `warningSoft` / `warningBorder` / `error` / `errorSoft` / `errorBorder` / `info` / `infoSoft` / `infoBorder` |
 | `oaNeutral` | `textStrong` / `text` / `textSecondary` / `textTertiary` / `textQuaternary` / `placeholder` / `border` / `borderSecondary` / `borderLight` / `bgLayout` / `bgContainer` / `bgMuted` / `bgDisabled` |
-| `oaFont` | `family` / `sizeHeading1` / `sizeHeading3` / `sizeTitle` / `sizeHeading` / `size` / `sizeSmall` / `sizeCaption` / `lineHeight` |
+| `oaFont` | `family` / `sizeHeading1` / `sizeDisplay` / `sizeHeading3` / `sizeTitle` / `sizeHeading` / `sizeCardTitle` / `size` / `sizeSmall` / `sizeCaption` / `sizeMicro` / `lineHeight` |
 | `oaRadius` | `xs` / `sm` / `base` / `lg` |
 | `oaSpacing` | `xs` / `sm` / `md` / `base` / `lg` / `xl` |
-| `oaLayout` | `headerHeight` / `siderWidth` / `pagePaddingInline` / `pagePaddingBlock` / `contentGap` / `contentMaxWidth` |
+| `oaLayout` | `headerHeight` / `siderWidth` / `siderWidthFluid` / `pagePaddingInline` / `pagePaddingBlock` / `contentGap` / `contentMaxWidth` |
+| `oaShell` | 应用外壳配色（深色侧栏 + 白色顶栏）：`siderBg` / `siderLogoText` / `siderItemText*` / `siderItemBg*` / `siderGroupTitle` / `headerBg` / `headerBorder` / `searchBg` / `pageBg` / `cardBorder` / `cardShadow` / `popupShadow` |
+| `oaToneSurface` | 统计卡柔和底色：`blue` / `green` / `purple` / `purpleIcon` |
+| `oaProcessBadge` | 审批流程节点状态角标尺寸：`size` / `iconSize` / `offset` |
 | `oaTableDefaults` | `size` / `bordered` —— **只放 `a-table` 自己的 props**，可直接 `v-bind` |
 | `oaPaginationDefaults` | `showSizeChanger` / `defaultPageSize` / `pageSizeOptions` —— **只放分页 props** |
 | `oaFormDefaults` | `layout` / `labelAlign` / `labelCol` |
 | `oaButtonSpec` | `primaryPerRegion` / `tableRowSize` / `dangerNeedsConfirm` |
+| `oaTheme` | 全局 `ThemeConfig`（结构见下一小节），由 `OaThemeProvider.vue` 注入 |
+| `oaSiderMenuTheme` | **深色侧边栏专用**的 `ThemeConfig` 变体，只在 `AppLayout.vue` 的 `a-layout-sider` 内部注入（`AppLayout.vue:180`）；业务页面不要使用 |
+
+> `oaShell` / `oaToneSurface` / `oaProcessBadge` 同时被 `src/theme/css-variables.ts` 映射成
+> `--oa-*` CSS 变量，供 `.vue` 的 `<style scoped>` 与全局样式表使用（样式表无法 import TS）。
+> 例如 `oaShell.searchBg` → `--oa-search-bg`（`css-variables.ts:80`），
+> 当前由顶栏搜索组件 `src/components/OaGlobalSearch.vue:219` 消费。
 
 ### 2.3 如何新增令牌
 
@@ -289,7 +302,12 @@ function onSaved() {
 
 ### 3.3 最小可运行页面
 
-`frontend/src/views/example/DemoView.vue`：
+下面是**写法示意**（`frontend/src/views/example/DemoView.vue` 这个文件在仓库中**不存在**，
+仅用于展示最小页面结构；真实页面请参照 `frontend/src/views/apply/` 与
+`frontend/src/views/approval/` 下的既有页面）：
+
+`frontend/src/views/<你的模块>/XxxView.vue`（示例按 `src/views/example/` 这一层写相对路径，
+实际按文件所在目录调整 `import` 层级）：
 
 ```vue
 <script setup lang="ts">
@@ -589,14 +607,27 @@ Steps —— 审批进度用 `stepStatus`：
 ```vue
 <script setup lang="ts">
 import { approvalStatusOf } from '../../theme'
+
+// 节点来自接口：七类业务的审批路径由服务端解析
+// （docs/api/approval-routing-rules-2026-11.md），前端不写死层级。
+// 注意申请页已不再展示「预计审批路径」（2026-11-24，提交 0a3a032），
+// 这里的 flow 指的是审批详情里的实际节点。
+const flow = [
+  { title: '提交申请', status: 'APPROVED' },
+  { title: '审批人审批', status: 'PENDING' },
+  { title: '完成', status: 'DRAFT' },
+]
 const current = 1
 </script>
 
 <template>
   <a-steps :current="current" size="small">
-    <a-step title="提交申请" :status="approvalStatusOf('APPROVED').stepStatus" />
-    <a-step title="部门负责人审批" :status="approvalStatusOf('PENDING').stepStatus" />
-    <a-step title="完成" :status="approvalStatusOf('DRAFT').stepStatus" />
+    <a-step
+      v-for="node in flow"
+      :key="node.title"
+      :title="node.title"
+      :status="approvalStatusOf(node.status).stepStatus"
+    />
   </a-steps>
 </template>
 ```
@@ -696,6 +727,83 @@ function onTabChange(key: unknown) {
 - `a-switch` 的取值类型宽是为了支持 `checked-value` / `un-checked-value` 传字符串或数字；
   如果你确实需要这两种值，状态就声明成对应类型，而不是硬塞 `boolean`。
 
+#### 4.5.1 禁用不可选日期 / 整点（本项目约定）
+
+请假、出差、加班、转正、离职这几个申请页统一只用 `:disabled-date` / `:disabled-time`
+**在面板里直接禁掉**不可选项，而不是等提交时才用本地校验拦下（那样用户会白填一遍）。
+实测位置：`disabledDate` 在 `LeaveApplyView.vue:89`、`TripApplyView.vue:187`、
+`OvertimeApplyView.vue:125`、`RegularizationApplyView.vue:107`、`ResignationApplyView.vue:113`；
+`disabledTime` 在 `LeaveApplyView.vue:121`、`TripApplyView.vue:174`、`OvertimeApplyView.vue:140`
+（时间选择器的口径由 `06d3675` / `c09287b` 修正，出差与报销在 `a4de7e3` 对齐）。
+
+`disabledDate` 返回 `true` 表示禁用；`disabledTime` 返回
+`{ disabledHours?, disabledMinutes?, disabledSeconds? }`。两个回调的参数类型在这几个页面里都是
+**结构化标注**（不 import `Dayjs`），直接照抄即可：
+
+```ts
+/** 只禁今天之前的日期：字符串比较，不经浏览器时区 */
+function disabledDate(current: { format: (token: string) => string }): boolean {
+  if (!current) return false
+  return current.format('YYYY-MM-DD') < beijingToday.value
+}
+
+/** 整点粒度 + 今天已过去的整点 */
+function disabledTime(current: { format: (token: string) => string } | null) {
+  const nonZero = () => Array.from({ length: 60 }, (_, i) => i).filter((v) => v !== 0)
+  const wholeHourOnly = { disabledMinutes: nonZero, disabledSeconds: nonZero }
+  const day = current ? current.format('YYYY-MM-DD') : beijingToday.value
+  if (day !== beijingToday.value) return wholeHourOnly
+  const nowHour = Number(beijingNowWallClock().slice(11, 13))
+  const hours = Array.from({ length: 24 }, (_, i) => i)
+  return { ...wholeHourOnly, disabledHours: () => hours.filter((hour) => hour < nowHour) }
+}
+```
+
+要点：
+
+- **只设 `minute-step` 不够**：它只影响可选步长，面板仍可能带着「当前分钟」作为初值。
+  要把分钟 / 秒里所有非 0 选项都禁掉，才能真正保证「整点粒度」。
+- **`disabledTime` 的 `current` 可能是 `null`**（面板刚打开、还没选过任何日期时 `vc-picker`
+  传的就是 `null`）。这时必须按「今天」处理，否则第一次打开面板时「今天已过去的整点」根本禁不掉，
+  用户仍能点中并确定一个过去的时间 —— 这正是 `06d3675`（时间选择器未选值时不传日期导致禁不掉）
+  与 `c09287b`（请假页同样处理）修掉的缺陷。
+- 日期比较一律用 `YYYY-MM-DD` **字符串比较**，不要用 `new Date()` / `dayjs()` 参与比较，
+  免得被浏览器时区带偏；当前时间统一取 `beijingNowWallClock()`
+  （`src/utils/leave.ts:56`，人事三类在 `src/utils/staff-application.ts` 复用同一批纯函数）。
+- 新增带日期时间的申请页照这一套写，并同步补一条单测断言「被禁用的整点数」或
+  「可选整点数 = 24 − 当前小时」（后者在 00:xx 也有牙齿，见 `ca563f7` 的 F9）。
+
+#### 4.5.2 字段级红字闸门与远程搜索（本项目约定）
+
+**（1）服务端 `fieldErrors` 只能在点过提交之后才飘红。**
+
+各申请页的表单在提交失败时会把服务端 `data.fieldErrors` 写到字段上；如果在提交前就把它们渲染出来，
+用户还没填过的字段也会凭空变红。做法是加一个 `submitAttempted` 闸门（提交处理函数第一行置位、
+「再填一笔」时复位），未点过提交时 `:help` 一律传 `undefined`：
+
+```vue
+<a-form-item
+  label="开始时间"
+  name="startTime"
+  :help="submitAttempted ? fieldErrors.startTime : undefined"
+  :validate-status="submitAttempted && fieldErrors.startTime ? 'error' : undefined"
+/>
+```
+
+> ⚠️ **不能传 `''`**：ant-design-vue 4.2.6 把空串当成「有 help」，会吃掉 antd 自己的必填文案。
+> 七个申请页都按这个口径实现（`LeaveApplyView.vue`、`TripApplyView.vue`、
+> `TravelExpenseApplyView.vue`、`OvertimeApplyView.vue`、`RegularizationApplyView.vue`、
+> `ResignationApplyView.vue`、`ExpenseApplyView.vue`），
+> 验收用例断言「只填一个字段时红字数为 0、点提交后才出现红字」。
+
+**（2）远程搜索（候选人）用「请求序号」守卫，不要用「loading 就 return」。**
+
+`loading` 早退会把防抖后的新请求吞掉，先回来的**旧关键词**结果写进面板 —— 面板显示的就不是当前输入。
+做法是每次发起前 `const current = ++seq`，响应回来先判 `current !== seq` 直接丢弃
+（`src/views/approval/ApprovalOperationModal.vue`：300ms 防抖 + 序号守卫 + 滚动分页，
+服务端分页 `size` 固定 20）。**申请页的「预计审批路径」预览已按产品决定整块移除**
+（2026-11-24，提交 `0a3a032`），本条约定现在只适用于审批扩展动作弹窗这类远程搜索。
+
 ---
 
 ## 5. `approvalStatusOf` 用法
@@ -728,6 +836,11 @@ approvalStatusOptions
 - **不要**在各业务模块自己发明状态颜色或状态文案。
 - 已有的状态枚举：`DRAFT` / `PENDING` / `APPROVING` / `APPROVED` / `REJECTED` /
   `WITHDRAWN` / `CANCELLED` / `TERMINATED`。
+- 同一个文件里还有**请假审批 V1** 的一套业务结果状态：`LeaveV1Status` =
+  `PENDING` / `APPROVED` / `REJECTED` / `WITHDRAWN`，用 `leaveV1StatusOf(status)` 取值，
+  它比 `approvalStatusOf` 多一个 `occupiesSlot`（是否占用请假时段）。请假页面只用这一套。
+  注意 `PENDING` 在这一套里的文案是「审批中」，与上面历史集合的「待审批」不同 ——
+  `approval-status.ts` 已注明该差异待负责人定稿，不要为此改动历史集合。
 - 审批中心三个工作台的文案取 `approvalWorkbenchLabels.todo / mine / done`，
   发起按钮取 `approvalWorkbenchLabels.create`。
 
@@ -789,7 +902,8 @@ type OverrideToken = {
 | `Spin` | `contentHeight` |
 | `Transfer` | `listWidth`、`listWidthLG`、`listHeight` |
 | `Typography` | `sizeMarginHeadingVerticalStart`、`sizeMarginHeadingVerticalEnd` |
-| 其余组件 | `ComponentToken` 为**空接口** |
+| `FloatButton` | `zIndexPopup` |
+| 其余未列出的组件 | `ComponentToken` 为**空接口**（如 `Table`、`Card`、`Tag`、`Modal`、`Button`、`Upload`、`Empty`），或在 `ComponentTokenMap` 里声明为 `{}` / 未声明（如 `Form`、`Badge`、`Input`、`Pagination`、`Descriptions`、`Switch`、`Tree`、`TreeSelect`、`Statistic`、`PageHeader`、`Breadcrumb`、`Grid`） |
 
 ### 6.3 实测清单：**没有**组件级 token 的组件
 
@@ -874,8 +988,12 @@ type OverrideToken = {
 
 | 库 | 角色 | 使用位置 |
 |---|---|---|
-| Ant Design Vue 4.2.6 | **新的统一组件库** | `src/theme/**`、`src/App.vue` 的主题链；后续所有新页面 |
-| Element Plus 2.14.7 | **历史遗留** | `src/layouts/AppLayout.vue`、`views/auth/LoginView.vue`、`views/organization/DepartmentView.vue`、`views/organization/EmployeeView.vue`、`router/navigation.ts`（图标） |
+| Ant Design Vue 4.2.6 | **新的统一组件库** | `src/theme/**`、`src/App.vue` 的主题链、`src/layouts/AppLayout.vue`（应用外壳已迁移）、`src/router/navigation.ts`（图标已迁移）；后续所有新页面 |
+| Element Plus ^2.14.7（本机已装 2.14.8） | **历史遗留**，当前只剩这几处 | `src/App.vue` 的 `<el-config-provider>`；`views/auth/LoginView.vue`；`views/organization/DepartmentView.vue`；`views/organization/EmployeeView.vue`；`views/error/ForbiddenView.vue`；`views/error/NotFoundView.vue`；以及 `src/assets/styles/index.css` 里的 `--el-*` 变量与 `.login-*` 样式 |
+
+> `src/layouts/AppLayout.vue` 与 `src/router/navigation.ts` **已经迁移完成**（外壳是
+> `a-layout` + `a-menu`，导航图标来自 `@ant-design/icons-vue`），不再依赖 Element Plus。
+> 两套库准确的存量清单以本节表格和 `frontend/AGENTS.md` 第 11 节为准。
 
 `vite.config.ts` 里两个 resolver 并存，**解析顺序是 Ant Design Vue 在前**：
 
@@ -920,13 +1038,19 @@ p { margin: 1em 0; }
 
 ### 7.4 迁移建议（按此顺序，逐步验证）
 
-1. 先把 `AppLayout.vue` 换成 `a-layout` + `a-menu`（主题里 `Layout` / `Menu` 的
-   组件级 token 已经就位，收益最大）；
-2. 再迁移 `LoginView.vue`（注意登录页大量依赖 `index.css` 里的 `.login-*` 样式）；
-3. 然后迁移组织架构两个页面（`DepartmentView.vue` / `EmployeeView.vue`）；
-4. `router/navigation.ts` 的图标从 `@element-plus/icons-vue` 换成 `@ant-design/icons-vue`；
-5. 最后删除兼容层 → 移除 `ElementPlusResolver` → 卸载 `element-plus`
-   与 `@element-plus/icons-vue`。
+**已完成**（保留在此以便追溯）：
+
+- `AppLayout.vue` 已换成 `a-layout` + `a-menu`（主题里 `Layout` / `Menu` 的组件级 token 已就位，
+  收益最大的一步已经做完）；
+- `router/navigation.ts` 的图标已从 `@element-plus/icons-vue` 换成 `@ant-design/icons-vue`。
+
+**剩余步骤**：
+
+1. 迁移 `LoginView.vue`（注意登录页大量依赖 `index.css` 里的 `.login-*` 样式与 `--el-*` 变量）；
+2. 迁移组织架构两个页面（`DepartmentView.vue` / `EmployeeView.vue`）；
+3. 迁移两个错误页（`views/error/ForbiddenView.vue` / `views/error/NotFoundView.vue`）；
+4. 最后删除兼容层与 `.login-*` / `--el-*` 样式 → 移除 `ElementPlusResolver` →
+   移除 `App.vue` 里的 `<el-config-provider>` → 卸载 `element-plus` 与 `@element-plus/icons-vue`。
 
 每一步都要单独跑 `npm.cmd run build`，并肉眼确认页面观感没有回归。
 
@@ -941,19 +1065,22 @@ p { margin: 1em 0; }
 | `:pagination="oaPaginationDefaults"` 报 `TS2322` / `v-bind="oaPaginationDefaults"` 报 `TS2345` | 该常量对象的数组字段被推导成了**只读元组**；`tokens.ts` 里已用 `as string[]` 处理，若有人改回去就会复现。见第 4.1 节的说明 |
 | `a-switch` / `a-tabs` 的 `@change` 回调报 `TS2322`（参数不兼容） | 回调参数是 `string \| number \| boolean`（Switch）/ `string \| number`（Tabs），不能标成 `boolean` / `string`；按第 4.5 节用 `unknown` + 类型守卫 |
 | `a-date-picker` 的 `:value` 报 `TS2322` | 传了 `Date` 对象；`value` 只接受 `string \| Dayjs`，配 `value-format` 用字符串 |
+| 日期面板里「今天已过去的整点」仍能点中，或面板刚打开时禁不掉 | `disabledTime` 把 `current === null` 当成「不是今天」提早返回了；`null` 必须按今天处理，且分钟 / 秒的非 0 选项要全部禁掉（见第 4.5.1 节） |
 | 构建报 `Could not resolve ...css`（ant-design-vue 相关） | `AntDesignVueResolver` 的 `importStyle` 被改成了 `'css'`，必须是 `false` |
 | 模板里 `a-xxx` 报“未知组件” | resolver 配置被改；或该组件名不是 4.x 的（如把 `a-typography` 写成别的） |
 | `message.success()` 样式与主题不一致 | 用了静态调用；改用 `message.useMessage()` + 模板里的 `contextHolder` |
 | 写了 token 但视觉没变 | 该组件样式没有读取这个令牌（第 6.1 节）；换 props 或页面级 CSS |
 | 存量 Element Plus 页面排版错乱 | `main.ts` 样式引入顺序被调换，或兼容层被删 |
 | 页面首次加载空白 / 路由报模块不存在 | 路由里 `import()` 的页面文件不存在（别人正在改，先在 `git status` 里确认） |
+| 还没点提交，字段就飘红 / antd 自己必填文案不见了 | 服务端 `fieldErrors` 被提前渲染，或 `:help` 传了 `''`（空串被当成「有 help」）；用 `submitAttempted` 闸门 + 未点提交时传 `undefined`（见第 4.5.2 节） |
+| 转办 / 前加签 / 后加签 / 回退成功后再操作报 409 | 沿用了旧 `taskId`；每次扩展动作都会换成新任务，成功后必须重读列表与详情（见 [`../../frontend/AGENTS.md`](../../frontend/AGENTS.md) 第 8 节） |
 
 自检命令：
 
 ```powershell
-cd D:\workspace\oa-system-frontend\frontend
+cd D:\workspace\oa-system\frontend
 npm.cmd run typecheck   # vue-tsc --noEmit
-npm.cmd run build       # typecheck + vite build
+npm.cmd run build       # = npm run typecheck && vite build
 npm.cmd test            # Vitest
 ```
 

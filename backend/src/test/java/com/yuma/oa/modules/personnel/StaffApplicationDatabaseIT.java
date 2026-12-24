@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.personnel;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.modules.personnel.application.*;
@@ -186,9 +187,7 @@ class StaffApplicationDatabaseIT {
     }
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:3306/oa_auth_test");
-        p.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
-        p.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(p);
         // 库结构必须预先准备，测试不能把连接错的库自动初始化。
         p.add("flowable.database-schema-update", () -> "false");
         byte[] secret = new byte[32]; new java.security.SecureRandom().nextBytes(secret);
@@ -197,7 +196,7 @@ class StaffApplicationDatabaseIT {
     }
 
     @BeforeEach void fixture() {
-        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("oa_auth_test");
+        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo(IntegrationDatabase.SCHEMA);
         String marker = "staff-it-" + UUID.randomUUID();
         // 每个用例建立独立模拟员工，不修改原有 15 人的密码、在职状态或组织关系。
         jdbc.update("INSERT INTO sys_user(login_name,password_hash,enabled) VALUES(?,?,1)", marker,

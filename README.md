@@ -9,15 +9,72 @@ Vue 3 PC 前端和 Spring Boot 后端共用一个仓库。MySQL 保存组织、�
 | 业务领域 | 当前代码中的能力 |
 | --- | --- |
 | 员工与组织 | 员工登录、会话刷新、组织查询、通讯录、个人资料和修改密码 |
-| 申请与审批 | 请假与出差申请、审批人选择、待办办理、我的申请和已办查询 |
-| 差旅报销 | 草稿与附件；审批能力的前后端开放范围仍需按实际页面和接口验证 |
-| PC 工作台 | 工作台、发起申请、审批中心、组织通讯录及个人中心 |
+| 申请与审批 | 请假、出差、加班、转正、离职、费用报销申请；审批路径按[七类业务规则](docs/production/approval-routing-rules-2026-11.md)统一解析；支持[转办 / 前加签 / 后加签 / 回退](docs/api/approval-operations-implementation.md) |
+| 差旅报销 | 草稿与附件；支持一次请求同时提交报销单与附件；直属负责人 → 财务复核 |
+| 任务协同 | 工作日报、协作任务、我的待办、我的日程 |
+| 通知与沟通 | 通知中心（站内消息）、即时通讯（员工单聊）、全局搜索（顶栏输入即搜、按类型深链） |
+| PC 工作台 | 工作台、发起申请、审批中心、任务协同、通知中心、即时通讯、组织通讯录及个人中心 |
 
-以上描述代码范围，不代表所有场景均已通过业务验收。转办、加签和回退仍是后续工作；其他尚未接入的申请类型在页面中标记为开发中。业务规则和验证记录见[项目文档索引](docs/README.md)。
+以上描述代码范围，不代表所有场景均已通过业务验收；通用审批扩展动作的完整浏览器验收与独立审查仍待核实。其他尚未接入的申请类型在页面中标记为开发中。业务规则和验证记录见[项目文档索引](docs/README.md)。
+
+## 界面预览
+
+以下截图取自本机开发环境的前端页面：业务接口由本地桩数据提供，页面中的申请、待办、考勤、消息与人员均为**演示数据**，不代表真实业务，也不是真实员工数据；截图也可能滞后于当前代码，以实际页面为准。
+
+| 我的工作台 | 审批中心 |
+| :---: | :---: |
+| ![我的工作台：快捷入口、待办事项、考勤信息与我的消息](docs/images/dashboard.png) | ![审批中心：多来源待办列表、审批信息、审批流程与扩展操作](docs/images/approval-center.png) |
+
+| 发起申请 | 协作任务 |
+| :---: | :---: |
+| ![发起申请：差旅、财务与人事七类业务申请入口](docs/images/apply-center.png) | ![协作任务：分配与发起的任务列表、详情与状态流转](docs/images/collaboration-tasks.png) |
+
+| 我的日程 | 即时通讯 |
+| :---: | :---: |
+| ![我的日程：月历视图、任务截止日标记与当日日程清单](docs/images/collaboration-schedules.png) | ![即时通讯：员工单聊会话列表与实时消息流](docs/images/im.png) |
+
+| 通知中心 | 组织通讯录 |
+| :---: | :---: |
+| ![通知中心：站内消息全部与未读筛选、单条及全部已读](docs/images/notifications.png) | ![组织通讯录：部门树、在职员工列表与单聊发起](docs/images/contacts.png) |
+
+| 个人中心 |
+| :---: |
+| ![个人中心：组织与联系方式及账号安全设置](docs/images/profile.png) |
 
 ## 系统架构
 
 PC 前端通过业务接口访问 Spring Boot 后端。OA 负责业务表单、组织权限、审计与业务接口；Flowable 负责流程定义、任务、办理人和推进，审批执行状态以流程引擎为准。MySQL 保存 OA 与流程引擎数据。更多信息见[架构文档](docs/architecture/architecture-v1.md)。
+
+```mermaid
+flowchart TB
+    subgraph browser["PC 浏览器"]
+        ui["Vue 3 单页应用<br/>Vite · Vue Router · Pinia · Ant Design Vue"]
+    end
+
+    subgraph process["Spring Boot 3.5.16 模块化单体 · 单进程 · Java 21"]
+        security["infrastructure/security<br/>JWT 资源服务器 · 会话撤销校验"]
+        web["interfaces 层<br/>Controller · /api/v1 · DTO 校验 · 身份提取"]
+        business["已实现业务模块<br/>organization · system · leave · travel · im · collaboration"]
+        approval["approval 模块<br/>仅 Flowable 沙箱与配置"]
+        engine["Flowable 7.2.0 审批引擎"]
+    end
+
+    subgraph data["基础设施"]
+        mysql[("MySQL 8<br/>OA 业务表 + Flowable 引擎表<br/>同一数据库")]
+        attach["附件目录<br/>OA_ATTACHMENT_DIR"]
+    end
+
+    ui -->|"HTTP /api/v1<br/>Bearer JWT + HttpOnly 刷新 Cookie"| security
+    security --> web
+    web --> business
+    business -->|"startProcessInstanceByKey"| engine
+    business --> mysql
+    engine --> mysql
+    business --> attach
+    approval -.->|"未被业务代码引用"| engine
+```
+
+`organization`、`system`、`leave`、`travel` 已按 interfaces / application / domain / infrastructure 分层实现；`im`（即时通讯）、`collaboration`（日程与待办）已有实现，但仍是扁平包结构。`approval` 目前只有 Flowable 沙箱与配置，`attendance`、`notification`、`integration` 仍是占位包。业务模块目前直接调用流程引擎，而不是经由 `approval` 的应用接口。
 
 ## 主要技术
 
@@ -37,8 +94,9 @@ backend/         Spring Boot 后端
 frontend/        Vue 3 PC 前端
 database/        数据库脚本和执行说明
 docs/            产品、接口、架构、测试与协作文档
-design-mockups/  排版稿及页面截图
 ```
+
+排版稿（HTML/CSS）与页面截图已移出版本库（提交 `aa3f9b8`，`.gitignore` 忽略 `design-mockups/`），本地副本不参与构建。
 
 正式业务库统一命名为 `oa_system`，OA 业务表和 Flowable 引擎表使用同一个库。正式建库和已有数据迁移见[数据库指南](database/README.md)。下面的本地联调步骤使用可写入模拟数据的独立测试库。
 

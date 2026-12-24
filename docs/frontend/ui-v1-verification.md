@@ -11,6 +11,26 @@
 | 验证范围 | 任务书列出的 7 项；**不含**设计稿像素级比对、真实后端模式（`VITE_API_MODE=real`） |
 | 本次写入 | 仅本文件。未改任何源码、测试、配置、`AGENTS.md`，未执行 git 写操作，未运行 `npm install` |
 
+> **历史记录（2026-11-05）**：本文是当时在 `D:\workspace\oa-system-frontend`（基线 `b71a974`）上的验证快照，
+> 结论与日期均未改动。此后代码已变化，以下几条不再适用于当前仓库：
+> (1) S2-1 的根因规则已改为 `html, body, #app { min-width: min(1024px, 100%); ... }`
+> （`frontend/src/assets/styles/index.css:18`，提交 `01e44fa`）；
+> (2) S3-1 的 `--oa-space-base` 在 `frontend/src` 中已无任何引用，`css-variables.ts:49-54`
+> 已完整映射 `--oa-space-xs/sm/md/-/lg/xl`。
+> 另：运行时 Mock 模式与 `VITE_API_MODE` 已在提交 `ebd45fe` 中删除，§1/§10 提到的
+> `tests/runtime.spec.ts`、`tests/mock-auth.spec.ts` 已不存在。
+> (3) §5「审计文件集」与 §9 的 S3-6 引用的 `src/components/OaPageHero.vue`（含 `OaPageHero.vue:40`、
+> 该文件属于 §5 的 17 个审计文件之一）已在提交 `e92ad6c`「全站移除页面顶部卡片（OaPageHero）」
+> 中删除；`src/components/` 现存 `OaDemoNotice.vue`、`OaGlobalSearch.vue`（顶栏全局搜索，
+> 提交 `cc1f2d8`）、`OaPanelCard.vue`、`OaShortcutCard.vue`、`OaStatCard.vue`。
+> (4) §0 的「`npm test` **28/28 通过**（8 文件）」是当时口径。当前 `npm.cmd test` 跑 **22 个**
+> 单元 `.spec.ts`：`access`、`antd-integration`、`approval-merge`、`approval-operation`、
+> `auth-store`、`collaboration`、`contacts-api`、`expense`、`http-auth`、`im-store`、`im-utils`、
+> `leave-api`、`leave-rules`、`login-view`、`notification-store`、`notification-utils`、
+> `organization`、`profile-rules`、`search-utils`、`staff-application`、`theme-css-variables`、
+> `travel-errors`
+> （`vite.config.ts` 的 `test.exclude` 排除 `tests/e2e/`、`tests/production/`、`tests/real/`）。
+
 ---
 
 ## 0. 结论总表

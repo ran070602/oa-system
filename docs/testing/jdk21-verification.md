@@ -9,6 +9,38 @@
 | 保留 JDK | Oracle JDK 25.0.2（未被覆盖、未卸载、未改永久环境变量） |
 | 最终结论 | 功能验收全部通过；JDK 安装路径偏离用户指定目录，见 [遗留问题](#十四遗留问题) |
 
+> **历史记录（2026-11-04）**：本文是当日在 JDK 21 下的验收快照，分支、提交、用例数量、
+> 数据库表清单与占位数据均为当时状态，结论与日期按原样保留。此后代码已变化：
+> `backend/src/test/java` 下的测试类已由当时的 3 个增至 **22 个**（2026-11-22 按
+> `git ls-files backend/src/test/java` 统计的已提交文件数；同日早先统计为 21 个，提交
+> `0460c80` 新增 `ApprovalRoutingDatabaseIT` 后为 22；工作区另有未提交的 `modules/expense/`
+> 测试文件不计入）。
+> `FlowableSandboxIT` 之外还增加了 `LeaveDatabaseIT`、`TravelDatabaseIT`、`TravelExpenseDatabaseIT`、
+> `ApprovalRoutingDatabaseIT`、`AuthHttpDatabaseTest`、`AuthSessionDatabaseTest`、`LocalDocumentationTest`、
+> `ContactDirectoryControllerTest`、`CollaborationDatabaseIT`、`ImDatabaseIT`、
+> `PersonalCenterDatabaseIT` 等；当前测试清单以 `backend/src/test/java` 与
+> `backend/pom.xml` 为准（`backend/pom.xml` 至今仍未配置 Failsafe，`*IT` 依旧不由默认生命周期执行）。
+> 另：后端包名已由 `com.oa` 重命名为 `com.yuma.oa`（提交 `4e7cfb2`），本文下方日志、用例名与
+> `com.oa.*` 字样均为当时的输出，不代表当前包名。
+>
+> **2026-11-24 数量复核**：按 `git ls-files backend/src/test/java` 统计，已提交测试类现为 **24 个**
+> （其中 `*IT` 9 个）。相对上文「22 个」，增量为提交 `ff95bd8` 新增的 `StaffApplicationDatabaseIT`、
+> `StaffApplicationRequestTest`；工作区另有未提交的 `modules/expense/` 测试文件与已跟踪测试类的
+> 未提交扩展，不计入。本文所有 JDK 21 验收结论、命令与日期仍为 2026-11-04 当次快照，未重新执行，
+> 数量变化不影响其结论成立范围。
+>
+> **2026-11-28 数量复核（提交 `c663781`，按已提交 HEAD `86b2b80`）**：按
+> `git -c core.quotepath=false ls-files backend/src/test/java` 统计，已提交测试类现为 **25 个**
+> （其中 `*IT` 9 个，与上条一致）。相对上条「24 个」，增量为提交 `c663781` 新增的
+> `ExpenseRequestTest`（`backend/src/test/java/com/yuma/oa/modules/expense/domain/ExpenseRequestTest.java`，
+> 纯单元测试，随默认 `mvn verify` 执行；`c663781` 另改写 `StaffApplicationDatabaseIT`／
+> `TravelDatabaseIT`／`TravelExpenseDatabaseIT` 并新增费用报销与通用审批操作主代码，未新增测试类）。
+> 说明：工作区中 8 个已跟踪测试类有**其他会话的未提交改动**并引入未跟踪的
+> `backend/src/test/java/com/yuma/oa/testsupport/`（`IntegrationDatabase.java`、`IntegrationDatabaseTest.java`），
+> 均**不计入**这 25 个；`backend/pom.xml` 仍未配置 Failsafe，`*IT` 依旧不由默认生命周期执行。
+> 本文 JDK 21 验收结论、命令与日期按原样保留，未重新执行；本批通用审批操作与费用报销的
+> **未执行** JDK 21 验证，见 [通用审批操作和费用报销验证记录](approval-operations-progress.md) 的「尚未执行」一节。
+
 ## 结论总览
 
 标记含义：**实际通过** = 本次实际执行并取得证据；**实际失败** = 实际执行且失败；**未执行** = 本次未运行；**待人工确认** = 无法由项目文件判定，需人工在界面确认。

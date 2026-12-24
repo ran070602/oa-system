@@ -123,8 +123,10 @@
 - 部署前依照 `database/README.md` 确认既有组织、认证及 Flowable 基础表和员工 `hire_date` 字段；无需执行未完成的费用报销 22。先确认目标库及两表不存在，再执行 24；MySQL DDL 隐式提交，部分成功后必须核对，禁止盲目重跑。
 - 本批仅允许在隔离测试库验证；不自动部署或重启既有 8080 服务。
 - 新流程不改变旧流程实例。业务行锁与 Flowable 任务锁控制重复办理和撤回竞争；申请和引擎共用 Spring 事务。`leaveOutcome` 沿用既有结果变量名，不另建状态机。
-- 常规构建：`mvn -B -ntp verify`。数据库用例默认不包含在 verify 中，必须显式设置 `OA_STAFF_IT=1`、本机安全注入 `OA_AUTH_IT_USERNAME` / `OA_AUTH_IT_PASSWORD`，然后执行 `mvn -B -ntp -Dtest=StaffApplicationDatabaseIT test`。
-- 数据库用例固定连接本机 `oa_auth_test`，禁用引擎自动 DDL；测试前断言库名。每条用例新增独立 `staff-it-<UUID>` 模拟员工，密码随机，不改 15 个原账号。测试记录保留，不执行清理；仅模拟员工会在停用测试中被停用。
+- 常规构建：`mvn -B -ntp verify`。数据库用例默认不包含在 verify 中，必须显式设置 `OA_STAFF_IT=1`、本机安全注入 `OA_DB_IT_USERNAME` / `OA_DB_IT_PASSWORD`，然后执行 `mvn -B -ntp -Dtest=StaffApplicationDatabaseIT test`。
+- 数据库用例固定连接本机 `oa_integration_test`，禁用引擎自动 DDL；测试前断言库名。每条用例新增独立 `staff-it-<UUID>` 模拟员工，密码随机，不改 15 个原账号。测试记录保留，不执行清理；仅模拟员工会在停用测试中被停用。
 - 用例覆盖真实 Spring Security/HTTP 控制器/Flowable/MySQL；属于后端集成验证，不代替真实浏览器验收。前端、本批上线部署和独立 DSH 审查均单独跟踪。
 
 前端接入顺序：按 type 增加 API → 表单与字段错误 → 本人/待办/已办列表 → 详情和动作 → 用不同员工真实浏览器验收。不要把这些接口当成已自动接入现有审批中心。
+
+准备步骤见 [后端集成测试数据库](../testing/integration-database.md)。

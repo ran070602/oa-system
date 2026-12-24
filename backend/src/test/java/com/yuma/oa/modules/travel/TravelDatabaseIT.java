@@ -1,5 +1,6 @@
 package com.yuma.oa.modules.travel;
 
+import com.yuma.oa.testsupport.IntegrationDatabase;
 import com.yuma.oa.modules.leave.application.LeaveSubmissionService;
 import com.yuma.oa.common.exception.BusinessException;
 import com.yuma.oa.modules.travel.application.BusinessTripService;
@@ -34,16 +35,14 @@ class TravelDatabaseIT {
     @Autowired PlatformTransactionManager transactions;
 
     @DynamicPropertySource static void properties(DynamicPropertyRegistry p) {
-        p.add("spring.datasource.url", () -> "jdbc:mysql://127.0.0.1:" + Integer.getInteger("oa.it.mysql.port", 3306) + "/oa_auth_test");
-        p.add("spring.datasource.username", () -> System.getenv("OA_AUTH_IT_USERNAME"));
-        p.add("spring.datasource.password", () -> System.getenv("OA_AUTH_IT_PASSWORD"));
+        IntegrationDatabase.configure(p);
         p.add("flowable.database-schema-update", () -> "true");
         p.add("AUTH_JWT_SECRET", () -> java.util.Base64.getEncoder().encodeToString(new byte[32]));
         p.add("oa.auth.web-origin", () -> "http://localhost:5173");
     }
 
     @Test void tripRoutesAndBlocksLeaveAndRollsBack() {
-        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo("oa_auth_test");
+        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).isEqualTo(IntegrationDatabase.SCHEMA);
         var start = OffsetDateTime.now(ZoneOffset.ofHours(8)).plusDays(35000).withMinute(0).withSecond(0).withNano(0);
         String requestId = UUID.randomUUID().toString();
         String[] process = new String[1];

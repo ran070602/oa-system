@@ -20,12 +20,15 @@
 | 构建 | Vite 8；`npm.cmd run build` = `vue-tsc --noEmit && vite build` |
 | 路由 / 状态 | Vue Router 4、Pinia 4 |
 | UI 组件库 | **Ant Design Vue 4.2.6**（`ant-design-vue`）+ `@ant-design/icons-vue` 7.0.1 |
-| 历史遗留 | Element Plus 2.14.7 + `@element-plus/icons-vue` 2.3.2（仅存量页面） |
+| 历史遗留 | Element Plus ^2.14.7（本机已安装 2.14.8）+ `@element-plus/icons-vue` ^2.3.2（仅存量页面） |
 | 测试 | Vitest 5（`npm.cmd test`）、Playwright 1.64（`npm.cmd run test:browser`） |
 
 - **`tsconfig.json` 没有配置路径别名（没有 `@/`）**，一律使用相对路径导入。
 - `components.d.ts` 由 `unplugin-vue-components` 自动生成，**不要手改这个文件**。
 - 不要运行 `npm install` 之外的包管理器命令去换依赖版本；组件库版本变更须由任务明确要求。
+- `npm.cmd test` 只跑 `tests/*.spec.ts`（当前 22 个）：`vite.config.ts` 的 `test.exclude` 排除了
+  `tests/e2e/`、`tests/production/`、`tests/real/`，这三者分别由 `npm.cmd run test:browser`、
+  `npm.cmd run test:production` 和手工的 `playwright.real.config.ts` 承担。
 
 ## 2. 统一 UI 组件库：Ant Design Vue
 
@@ -78,7 +81,7 @@
 
 ## 5. 不允许擅自重构业务逻辑
 
-- 不要“顺手”改接口调用、鉴权判断、路由守卫、状态持久化、Mock 分流逻辑。
+- 不要“顺手”改接口调用、鉴权判断、路由守卫、状态持久化、认证恢复逻辑。
 - 不要改既有组件的 Props 签名、事件名、返回值语义（会连带破坏调用方）。
 - 不要为了好看而重命名已有变量/文件/路由（会打断深链接与别人的工作）。
 - 发现明显缺陷时：**先记录并在报告里说明**，除非任务明确授权，否则不要直接改。
@@ -110,6 +113,17 @@
 - 每个 `a-form-item` 必须有 `prop` + `rules`（必填/格式/长度），校验文案写中文且说明具体要求。
 - 提交按钮必须有 `:loading`，并在请求结束后复位；重复提交要防抖或禁用。
 - 表单项之间的纵向间距由全局 token 控制，**不要**在页面里再写 `margin-bottom`。
+- 日期 / 时间控件用 `:disabled-date` / `:disabled-time` **在面板里直接禁掉不可选项**，
+  不要只靠提交时的本地校验拦（用户会白填一遍）。下面引用的 `.vue` 均在
+  `src/views/apply/` 下：
+  - `disabledDate(current)` 只禁「今天之前」的日期，用 `current.format('YYYY-MM-DD')` 与当天做**字符串比较**，
+    不经浏览器时区（`LeaveApplyView.vue:89`、`TripApplyView.vue:187`、`OvertimeApplyView.vue:125`、
+    `RegularizationApplyView.vue:107`、`ResignationApplyView.vue:113`）；
+  - `disabledTime(current)` 负责“整点粒度 + 今天已过去的整点”：`disabledMinutes` / `disabledSeconds`
+    禁掉全部非 0 值（只设 `minuteStep` 不够），仅当 `current` 落在今天时再用 `disabledHours`
+    禁掉 `hour < 当前小时`（`LeaveApplyView.vue:121`、`TripApplyView.vue:174`、`OvertimeApplyView.vue:140`）；
+  - `disabledTime` 的 `current` **可能是 `null`**（面板刚打开、还没选过值），
+    此时必须按「今天」处理，否则第一次打开面板时过去的整点根本禁不掉（`LeaveApplyView.vue:117-119`）。
 
 ### 表格
 
@@ -171,7 +185,44 @@
   放在页面右上角，作为该区域**唯一**的 `type="primary"` 按钮；
 - 状态展示**只能**用 `approvalStatusOf(status)` 取 `label` / `color` / `badgeStatus` / `stepStatus`，
   不允许各业务模块自己发明状态颜色或状态文案；
-- 后端返回未知状态时，`approvalStatusOf` 会回退为「未知状态」，页面不要因此崩溃或渲染空白。
+- 后端返回未知状态时，`approvalStatusOf` 会回退为「未知状态」，页面不要因此崩溃或渲染空白；
+- 列表来自**七个业务来源**（请假 / 出差 / 差旅报销 / 费用报销 / 加班 / 转正 / 离职）的取数与归并，
+  统一走 `src/utils/approval-sources.ts`（工作台「待办事项」复用同一套口径）；新增业务只改这一处，
+  不要在第二个页面里再写一份分支。单个来源失败要如实提示「部分业务未取到」，不要让整页空白。
+
+**审批路径（层级）只能来自服务端**（2026-11 规则见
+[`../docs/production/approval-routing-rules-2026-11.md`](../docs/production/approval-routing-rules-2026-11.md)，
+后端接入说明见 [`../docs/api/approval-routing-rules-2026-11.md`](../docs/api/approval-routing-rules-2026-11.md)）：
+
+- **不得**在前端写死审批级数、72 小时阈值，或「一级通过即完成」这类判断：七类业务的路径由服务端
+  `ApproverDirectory.resolveApprovers(申请人, 审批类型)` 统一解析，当前节点与可执行动作一律取接口返回值
+  （列表行与详情的 `allowedActions`）；
+- **申请页不再展示「预计审批路径」、也不再请求 `preview` 端点**（2026-11-24 产品决定，提交 `0a3a032`）。
+  `POST /api/v1/leave-applications/preview`、`POST /api/v1/staff-applications/{type}/preview` 与
+  `POST /api/v1/expense-applications/preview` 的接口函数在 `src/api/**` 作为契约保留，但页面代码里
+  **不得**再新增预览请求或预览面板；出差页从来没有预览端点，也不要补；
+- **操作按钮只由服务端 `allowedActions` 驱动**：同意 / 驳回 / 撤回之外，转办（`TRANSFER`）、
+  前加签（`ADD_SIGN_BEFORE`）、后加签（`ADD_SIGN_AFTER`）、回退（`RETURN_PREVIOUS`）四个扩展动作
+  各有**独立端点**（`/api/v1/approval-operations/{businessType}/tasks/{taskId}`，见
+  `src/api/approval-operations.ts`），**不要塞进各业务的 `complete`**（`complete` 只接受 APPROVE / REJECT）；
+  四个动作收在「更多操作」下拉里，底栏仍只保留一个 `type="primary"`
+  （`src/views/approval/LeaveDetailPane.vue:241-245`）。三个 POST 成功只返回 `data=null`、不回传新状态，
+  成功后**必须重读列表与详情**（每个动作都会换成新 `taskId`，沿用旧值会 409）；
+  错误分类用 `src/utils/approval-operation.ts:185` 的 `classifyOperationError`，
+  其中 `AUTH_RETRY_REQUIRED` / 5xx / 网络属**结果未知**，保留现场、先重读，不得盲目重发；
+- **远程搜索随输入变化实时请求时，用「请求序号」守卫，不要用「loading 就 return」**：
+  后者会让防抖后的新请求被早退吞掉，先回来的**旧参数**结果写进面板，面板显示的就不是当前填的内容。
+  做法是每次发起前 `const current = ++seq`，响应回来先判 `current !== seq` 直接丢弃
+  （扩展动作弹窗的候选人搜索：`src/views/approval/ApprovalOperationModal.vue`，
+  300ms 防抖 + 序号守卫 + 滚动分页）；
+- 两个新 422 必须单独分类、**优先回显服务端原话**，不要落到通用的「无法确定审批人」标题上：
+  `APPROVER_UNAVAILABLE`（必要审批人缺失/失效/缺少办理权限）、
+  `APPLICANT_APPROVAL_UNSUPPORTED`（总部负责人本人申请），已在
+  `src/utils/leave.ts:331`、`src/utils/travel.ts:340` 实现；人事三类（加班 / 转正 / 离职）
+  用 `src/utils/staff-application.ts:321` 的 `classifyStaffError`（覆盖契约第 102-117 行错误码），
+  费用报销用 `src/utils/expense.ts` 的 `classifyExpenseError`，扩展动作用上面提到的
+  `classifyOperationError`，
+  新增业务入口复用同一套分类口径，不要用 `as` 压平不同分类器的 scope 联合差异。
 
 ## 9. 组件使用速查表
 
@@ -184,12 +235,13 @@
 | 按钮 | `a-button` | 每区域一个 `type="primary"`；行内 `type="link" size="small"` |
 | 表单 | `a-form` / `a-form-item` | `:model` + `:rules` + `@finish`；`a-form-item` 必须有 `prop` |
 | 输入 | `a-input` / `a-textarea` / `a-input-number` / `a-select` / `a-radio-group` / `a-checkbox-group` / `a-switch` | 必填项配 `rules` |
-| 日期 | `a-date-picker` / `a-range-picker` | value 类型是 `string \| Dayjs`：配 `value-format` 用字符串状态合法；**不要**塞 `Date` 对象 |
+| 日期 | `a-date-picker` / `a-range-picker` | value 类型是 `string \| Dayjs`：配 `value-format` 用字符串状态合法；**不要**塞 `Date` 对象。禁止日期 / 已过去整点用 `:disabled-date` / `:disabled-time`（详见第 7 节「表单」），不要只在提交校验里拦 |
 | 表格 | `a-table` | `v-bind="oaTableDefaults"` + `:columns` / `:data-source` / `row-key` / `:pagination`；单元格用 `#bodyCell` |
 | 分页 | `a-table` 内置 `:pagination`（独立场景用 `a-pagination`） | 用 `oaPaginationDefaults`，可整体传；服务端分页用 `{ ...oaPaginationDefaults, current, total }` 展开 |
 | 弹窗 | `a-modal` / `a-drawer` | `v-model:open`；`a-drawer` 内表单用 `layout="vertical"` |
 | 卡片 / 详情 | `a-card` / `a-descriptions` / `a-descriptions-item` | 详情页用 `a-descriptions` `:column="2"`；`a-card` 给标题与操作区 |
 | 页签 | `a-tabs` / `a-tab-pane` | 审批中心三工作台可用 |
+| 下拉操作 | `a-dropdown` / `a-menu` | 次要动作（如审批中心的「更多操作」）收进下拉；同一区域仍只保留一个 `type="primary"` |
 | 状态 | `a-tag` / `a-badge` | 颜色与文案只能来自 `approvalStatusOf` |
 | 流程 | `a-steps` / `a-step` / `a-timeline` / `a-timeline-item` | 进度用 `:current` + `:status`（取 `stepStatus`） |
 | 上传 | `a-upload` | `:before-upload` 校验类型与大小，失败要回显原因 |
@@ -212,11 +264,12 @@
 
 项目里目前**两套 UI 库共存**：
 
-- Ant Design Vue：新的统一组件库，主题由 `src/theme` 管理；
-- Element Plus：历史遗留，仍被以下**存量文件**使用
-  （`src/layouts/AppLayout.vue`、`views/auth/LoginView.vue`、
-  `views/organization/DepartmentView.vue`、`views/organization/EmployeeView.vue`、
-  `router/navigation.ts` 里的图标）。
+- Ant Design Vue：新的统一组件库，主题由 `src/theme` 管理；`src/layouts/AppLayout.vue`
+  与 `router/navigation.ts` 已迁移到 Ant Design Vue（外壳与图标均不再依赖 Element Plus）；
+- Element Plus：历史遗留，当前只剩以下**存量文件**在使用
+  （`src/App.vue` 的 `<el-config-provider>`、`views/auth/LoginView.vue`、
+  `views/error/ForbiddenView.vue`、`views/error/NotFoundView.vue`、
+  `views/organization/DepartmentView.vue`、`views/organization/EmployeeView.vue`）。
 
 共存期规则：
 
@@ -243,7 +296,7 @@
 **完成后（必须执行并报告真实结果）：**
 
 ```powershell
-cd D:\workspace\oa-system-frontend\frontend
+cd D:\workspace\oa-system\frontend
 npm.cmd run build     # = vue-tsc --noEmit && vite build
 npm.cmd test          # 涉及逻辑改动时
 ```
@@ -256,4 +309,4 @@ npm.cmd test          # 涉及逻辑改动时
 
 - [`../AGENTS.md`](../AGENTS.md) —— 仓库级协作规范（Git 红线、边界红线、UI 技术栈红线）
 - [`../docs/frontend/ant-design-vue.md`](../docs/frontend/ant-design-vue.md) —— Ant Design Vue 使用手册（版本、主题、组件写法、**已知限制**）
-- [`README.md`](README.md) —— 前端启动、Mock 模式、登录态说明
+- [`README.md`](README.md) —— 前端启动、真实接口调用与登录态说明

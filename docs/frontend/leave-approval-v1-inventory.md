@@ -4,6 +4,74 @@
 > 依据：`docs/production/OA-产品设计总纲.md` v0.5、`docs/production/请假审批V1协作任务草案.md`。
 > 本批前端**只读**：未改动任何代码，现有演示标识全部保留。
 
+> ## 后续更新（本文是历史快照，下面这些「当前状态」已经变化）
+>
+> 本文写作于请假审批 V1 契约确认之前，**保留历史属性，不逐节改写**。核对当前代码后的差异如下，
+> 与下文冲突时以这里和代码为准：
+>
+> - `/apply/leave` 已实现为 `src/views/apply/LeaveApplyView.vue`（`src/router/index.ts:29`），
+>   不再是空壳页；`/apply/business-trip`（`TripApplyView.vue`，`src/router/index.ts:32`）、
+>   `/apply/travel-expense`（`TravelExpenseApplyView.vue`，`src/router/index.ts:33`）、
+>   `/apply/expense`（`ExpenseApplyView.vue`，`src/router/index.ts:41`）同样已实现。
+>   空壳页 `ApplyStubView.vue` 现在只服务白名单以外的未知类型（`/apply/:type`，`src/router/index.ts:42`）。
+> - 入口白名单 `src/views/apply/apply-catalog.ts` 已改为按业务分组并新增 `available` 标记
+>   （当前的 `available: true` 位于 `apply-catalog.ts:77`、`:85`、`:99`、`:113`、`:121`、`:129`、`:137`）：
+>   七类业务**全部** `available: true`，入口页已没有「开发中」卡片 —— 标签只在 `!entry.available`
+>   时渲染（`ApplyCenterView.vue:47`）。
+> - 审批中心三个工作台已接**真实接口**：请假、出差、差旅报销、费用报销、加班、转正、离职**七个来源**
+>   各自取数、独立失败、按业务归并（取数与归并统一在 `src/utils/approval-sources.ts`，
+>   `ApprovalCenterView.vue:144-171` 调用它；七类共用的错误分派见 `ApprovalCenterView.vue:390`）。
+>   本文 §1.2 所说的 `ApprovalCenterView.vue` 里的 `demoRows` 与 `<OaDemoNotice>` 已不存在于审批中心。
+> - §1.3 的视图模型已迁到 `src/utils/approval-merge.ts`（归一函数现分布在 `:186`、`:219`、`:251`、
+>   `:260`、`:289`、`:310`、`:337`、`:373`、`:410`、`:439`），下文引用的
+>   `ApprovalCenterView.vue:51-129` 行号已失效。
+> - 状态文案现在分两套：审批中心仍用 `approvalStatusOf`，请假页面用 `leaveV1StatusOf` /
+>   `leaveV1StatusMeta`（`src/theme/approval-status.ts:153-218`）。
+> - 后端已实现请假的提交/预览/查询/详情/办理/撤回端点
+>   （`backend/src/main/java/com/yuma/oa/modules/leave/interfaces/LeaveApplicationController.java:24-25`、
+>   `LeaveQueryController.java:30-67`）；`src/api/leave.ts:13` 顶部「全部 404」的注释与当前后端
+>   不一致（属源码注释问题，本文只作记录，未改动源码）。
+> - 与本文写作时相比已变化的两处：
+>   工作台**只剩「考勤信息」是演示数据**（打卡与排班接口尚未提供），快捷入口、待办与消息都是真实数据
+>   （待办来自七来源归并），页顶 `OaDemoNotice` 的文案已收窄到只说明考勤
+>   （`DashboardView.vue:11-19`、`:274`）；
+>   个人中心已接后端资料接口 —— `ProfileView.vue:62` 调 `authApi.getProfile`
+>   （`GET /api/v1/auth/profile`，`EmployeeLoginController.java:87`），`:155` 调
+>   `authApi.changePassword`（`POST /api/v1/auth/password`，`EmployeeLoginController.java:94`），
+>   本文 §1.2 关于个人中心「接口尚未提供」的标识已不适用。
+> - 仍与本文一致的部分：通讯录走真实接口（`src/api/organization.ts:34-40`）。
+> - **审批路径已由 2026-11 规则定稿**（[`../production/approval-routing-rules-2026-11.md`](../production/approval-routing-rules-2026-11.md)
+>   为准，后端接入说明见 [`../api/approval-routing-rules-2026-11.md`](../api/approval-routing-rules-2026-11.md)，
+>   提交 `0460c80`）：请假与加班固定一级、时长不参与分级，报销为「直属负责人 → 财务复核」，服务端
+>   `ApproverDirectory.resolveApprovers(申请人, 审批类型)` 统一解析。本文 §2.1「时长、审批层级、审批人
+>   必须由服务端裁定」仍然成立，§4 缺口 1/2 已不再是「未定」；§5.1 的「E002 一级审批 / E001 二级审批」
+>   是旧验证链路的账号口径，只作历史记录。
+> - 前端已按该规则去掉写死的层级口径，并单独分类两个新 422（提交 `834f671`）：
+>   `APPROVER_UNAVAILABLE`（必要审批人缺失/失效/缺少办理权限）、
+>   `APPLICANT_APPROVAL_UNSUPPORTED`（总部负责人本人申请），实现见
+>   `src/utils/leave.ts:331`、`src/utils/travel.ts:340`，详情优先回显服务端原话；
+>   人事三类的对应分类器是 `src/utils/staff-application.ts:321` 的 `classifyStaffError`。
+>   §4 缺口 10「错误码枚举」据此新增这两条已确定项。
+> - 全局搜索前端入口已落地（提交 `cc1f2d8`）：顶栏 `src/components/OaGlobalSearch.vue` +
+>   结果页 `/search`（`src/views/search/SearchResultsView.vue`，`src/router/index.ts:48`），
+>   按类型深链见 `src/utils/search.ts:67`；本文属请假审批专项，搜索不改变本节其余结论。
+> - **人事三类（加班 / 转正 / 离职）已接入**（提交 `4989b36`，后端提交 `ff95bd8`）：路由
+>   `/apply/overtime`、`/apply/regularization`、`/apply/resignation`（`src/router/index.ts:36-38`），
+>   页面 `src/views/apply/{OvertimeApplyView,RegularizationApplyView,ResignationApplyView}.vue`，
+>   API / 类型 / 工具层各一份（`src/api/staff-application.ts`、`src/types/staff-application.ts`、
+>   `src/utils/staff-application.ts`，契约见
+>   [`../api/staff-applications-v1.md`](../api/staff-applications-v1.md)），
+>   审批中心已按业务分派到七个来源；§1.1 表里「其余类型仍是空壳页」**已全部不成立** ——
+>   最后一个未接入的费用报销也已在提交 `05b0433` 落地（`ExpenseApplyView.vue`、`src/api/expense.ts`，
+>   与差旅报销是两套端点）。
+> - **费用报销与通用审批扩展动作已接入**（提交 `05b0433`、`efe0b84`）：`/apply/expense`
+>   走 `POST /api/v1/expense-applications`；审批中心「更多操作」下拉里是转办 / 前加签 / 后加签 / 回退
+>   四个**独立端点**（`src/api/approval-operations.ts`、`views/approval/ApprovalOperationModal.vue`），
+>   按钮只由服务端 `allowedActions` 驱动，不再属于「尚未实现」。
+> - **申请页的「预计审批路径」已整块移除**（提交 `0a3a032`，2026-11-24 产品决定）：请假 / 加班 /
+>   转正 / 离职 / 费用报销五个页面不再请求 `preview` 端点，`src/api/**` 的 preview 函数作为契约保留；
+>   出差页从来没有预览端点。字段级红字改为只在点过「提交申请」之后出现（`submitAttempted` 闸门）。
+
 ---
 
 ## 一、现状盘点
@@ -12,24 +80,29 @@
 
 | 路由 | 组件 | 状态 |
 | --- | --- | --- |
-| `/approvals/todo` · `/approvals/mine` · `/approvals/done` | `src/views/approval/ApprovalCenterView.vue` | 三个页签是**真实路由**，共用一个组件；数据为演示数据 |
-| `/apply` | `src/views/apply/ApplyCenterView.vue` | 入口页，7 类业务卡片，每张带「开发中」标签 |
-| `/apply/:type` | `src/views/apply/ApplyStubView.vue` | 空壳页，只有 `a-result` 说明 + 返回按钮，**无表单** |
-| 入口白名单 | `src/views/apply/apply-catalog.ts` | `leave` 已登记（人事类 · 请假 · 日历图标） |
+| `/approvals/todo` · `/approvals/mine` · `/approvals/done` | `src/views/approval/ApprovalCenterView.vue` | 三个页签是**真实路由**，共用一个组件；数据为演示数据（**后续更新**：已改为七类业务真实取数，见文首） |
+| `/apply` | `src/views/apply/ApplyCenterView.vue` | 入口页，7 类业务卡片，每张带「开发中」标签（**后续更新**：七类全部 `available: true`，「开发中」标签已不再出现） |
+| `/apply/:type` | `src/views/apply/ApplyStubView.vue` | 空壳页，只有 `a-result` 说明 + 返回按钮，**无表单**（**后续更新**：七个类型都走各自的静态路由，这里只兜白名单以外的未知类型） |
+| 入口白名单 | `src/views/apply/apply-catalog.ts` | `leave` 已登记（人事类 · 请假 · 日历图标）（**后续更新**：现已按业务分组并带 `available` 标记） |
 
-**结论**：请假的入口已存在，但 `/apply/leave` 目前是空壳页，真实表单需要在契约确认后新建。
+**结论（写作时）**：请假的入口已存在，但 `/apply/leave` 目前是空壳页，真实表单需要在契约确认后新建。
+**当前**：`/apply/leave` 已是真实表单页（`LeaveApplyView.vue`），本节结论仅作历史记录。
 
-### 1.2 演示数据位置（全部已显式标识）
+### 1.2 演示数据位置（写作时的状态）
+
+> 下表是**写作时**的位置，前两行已失效（审批中心已改七类真实取数，见文首「后续更新」）；
+> 后三行中 `ContactsView` 一行内容仍与当前代码一致，但 `DashboardView`（待办已改真实数据）
+> 与 `ProfileView` 的行号已随页面改版变化，行内标注了**当前**行号。
 
 | 位置 | 内容 | 标识方式 |
 | --- | --- | --- |
-| `ApprovalCenterView.vue:175-380` | `demoRows`：`todo` / `mine` / `done` 三组，共 45 条 | 页顶 `<OaDemoNotice>` + 抽屉顶部灰字「演示数据」 |
-| `ApprovalCenterView.vue:135-172` | `approvalTypeMeta`：6 种申请类型的文案/图标/配色 | 同上 |
-| `DashboardView.vue` | 统计卡、日程、待办、考勤、消息 | 页顶 `<OaDemoNotice>` |
-| `ProfileView.vue` | 手机号/邮箱显示「未提供」 | 页顶 `a-alert` |
+| ~~`ApprovalCenterView.vue:175-380`~~（已失效） | `demoRows`：`todo` / `mine` / `done` 三组，共 45 条 | 页顶 `<OaDemoNotice>` + 抽屉顶部灰字「演示数据」；**现已删除，改为七类业务真实取数** |
+| ~~`ApprovalCenterView.vue:135-172`~~（已失效） | `approvalTypeMeta`：6 种申请类型的文案/图标/配色 | 同上 |
+| `DashboardView.vue` | **只剩「考勤信息」是演示数据**：快捷入口、待办（七来源归并）、消息都是真实数据（`DashboardView.vue:11-19`；**已不含统计卡与「我的日程」**，见 `DashboardView.vue:6-8`） | 页顶 `<OaDemoNotice>` 文案只说明考勤（**当前** `DashboardView.vue:274`；写作时为 `:253`） |
+| `ProfileView.vue` | 手机号/邮箱显示「未提供」 | 页顶错误/无权限态 `a-alert`（**当前** `ProfileView.vue:211`）+ 资料卡片里的「未提供」；写作时引用的 `ProfileView.vue:114` 已失效 |
 | `ContactsView.vue` | 部门树与员工列表走真实 API 层（已无 Mock 演示数据） | 无 |
 
-### 1.3 已有的前端数据模型（`ApprovalCenterView.vue:51-129`）
+### 1.3 已有的前端数据模型（写作时在 `ApprovalCenterView.vue:51-129`；现已迁到 `src/utils/approval-merge.ts`）
 
 ```ts
 type ApprovalStatus = 'DRAFT'|'PENDING'|'APPROVING'|'APPROVED'|'REJECTED'|'WITHDRAWN'|'CANCELLED'|'TERMINATED'  // src/theme/approval-status.ts
@@ -49,6 +122,12 @@ interface ApprovalHistoryItem { status: ApprovalStatus; operator: string; operat
 ```
 
 **这些是界面用的视图模型，不是接口契约**。接入真实接口时需要新增一层 DTO → 视图模型的映射。
+（**后续更新**：该映射已经落地在 `src/utils/approval-merge.ts`，由 `normalizeLeaveRow` /
+`normalizeTripRow` / `normalizeExpenseRow` / `normalizeStaffRow` / `normalizeStaffDoneRow` /
+`normalizeStaffDetail`，以及费用报销的 `normalizeGeneralExpenseRow` /
+`normalizeGeneralExpenseDoneRow` / `normalizeGeneralExpenseDetail` 等函数承担
+（`approval-merge.ts:186`、`:219`、`:260`、`:289`、`:310`、`:337`、`:373`、`:410`、`:439`、`:451`），
+审批中心与工作台「待办事项」共用 `src/utils/approval-sources.ts` 取数后直接使用。）
 
 ### 1.4 已有数据契约（`src/types/api.ts`、`src/api/http.ts`）
 
@@ -210,6 +289,10 @@ interface ApprovalHistoryItem { status: ApprovalStatus; operator: string; operat
 ---
 
 ## 六、本批结论
+
+> **后续更新**：下面这几条都是**写作时**的判断。请假表单、详情、办理与撤回已在后续批次实现；
+> 「预计审批路径」曾在请假等页面落地，又于 2026-11-24 按产品决定整块移除（见文首「后续更新」），
+> 费用报销也已接入。本节仅作历史记录。
 
 - **页面骨架已具备**：三级页签、列表、详情、进度、历史、四态都有实现，接入真实接口主要是「换数据源 + 补权限字段 + 补请假表单」。
 - **不能先做的**：请假表单的审批层级提示、任何按 72 小时/审批人规则的前端推断、撤回与驳回的按钮显隐 —— 全部等 `allowedActions` 与业务规则定稿。

@@ -59,6 +59,7 @@ backups/
 !database/19_im_direct.sql
 !database/20_work_collaboration.sql
 !database/21_personal_schedule.sql
+!database/22_expense_application.sql
 
 # 设计排版稿、渲染脚本与验收截图：属于设计过程产物，不入库（文件继续保留在本地磁盘）
 design-mockups/
