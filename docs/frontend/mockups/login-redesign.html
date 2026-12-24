@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>登录页改版建议</title>
+<style>
+  /* ===========================================================================
+     登录页改版建议（静态视觉稿，不属于产品代码）
+     设计目标：安静、优雅、层级清楚。
+
+     与现状的关键差异：
+     1. 只保留 1 个蓝：#1f5ed6。现状同时存在 #3287ff / #164fc5 / #285fc5 / #409eff。
+     2. 字号收敛为 5 级：12 / 13 / 14 / 22 / 32。现状最大 46px，跳动过大。
+     3. 标题强制两行断行，消除「作」孤字。
+     4. 左栏做减法：去掉底部小字、压低 eyebrow 的视觉权重。
+     5. 右栏减噪：去掉橙色标签与 3 个重边框盒子，改成轻列表。
+     =========================================================================== */
+  :root {
+    --brand: #1f5ed6;
+    --brand-soft: #eef4ff;
+    --navy-top: #13293f;
+    --navy-bottom: #0c1f34;
+    --ink-1: #172033;
+    --ink-2: #38455c;
+    --ink-3: #68768b;
+    --ink-4: #9aa6b8;
+    --line: #e6ecf4;
+    --line-soft: #eef2f7;
+    --panel: #f6f8fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    color: var(--ink-2);
+    background: var(--panel);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page { display: grid; grid-template-columns: 47% 53%; height: 100vh; }
+
+  /* ------------------------------- 左栏 ------------------------------- */
+  .intro {
+    display: flex;
+    flex-direction: column;
+    padding: 46px 56px 52px;
+    color: #fff;
+    background: linear-gradient(158deg, var(--navy-top) 0%, var(--navy-bottom) 100%);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .mark {
+    display: grid; place-items: center;
+    width: 30px; height: 30px;
+    border-radius: 8px;
+    background: var(--brand);
+    font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  }
+  .brand-name { font-size: 17px; font-weight: 600; letter-spacing: .01em; }
+
+  .intro-body { margin: auto 0; padding-bottom: 26px; }
+
+  .eyebrow {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: .1em;
+    color: #7e9ac0;
+  }
+  h1 {
+    margin-top: 22px;
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.6;
+    letter-spacing: .01em;
+    color: #f2f6fc;
+  }
+  .lede {
+    margin-top: 18px;
+    max-width: 360px;
+    font-size: 14px;
+    line-height: 1.9;
+    color: #a7bad2;
+  }
+
+  /* ------------------------------- 右栏 ------------------------------- */
+  .panel { display: grid; place-items: center; padding: 40px; background: var(--panel); }
+
+  .card {
+    width: 396px;
+    padding: 40px 40px 34px;
+    background: #fff;
+    border: 1px solid #e9eff7;
+    border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(15, 43, 80, .055);
+  }
+  .card h2 { font-size: 22px; font-weight: 600; letter-spacing: .01em; color: var(--ink-1); }
+  .card .sub { margin-top: 7px; font-size: 13px; color: var(--ink-4); }
+
+  .form { margin-top: 24px; }
+  .field { display: block; }
+  .field + .field { margin-top: 16px; }
+  .field span {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #5b6a80;
+  }
+  .field input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink-2);
+    background: #fff;
+    border: 1px solid #dfe6f0;
+    border-radius: 8px;
+    outline: none;
+  }
+  .field input::placeholder { color: #a9b4c4; }
+
+  .submit {
+    width: 100%;
+    height: 41px;
+    margin-top: 22px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    color: #fff;
+    background: var(--brand);
+    border: 0;
+    border-radius: 8px;
+    letter-spacing: .02em;
+  }
+
+  /* 开发环境快捷账号：轻列表，不做盒子 */
+  .demo { margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
+  .demo-title { font-size: 12px; letter-spacing: .06em; color: var(--ink-4); }
+  .demo ul { margin-top: 10px; list-style: none; }
+  .demo li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 10px;
+    border-radius: 8px;
+  }
+  .demo li + li { box-shadow: inset 0 1px 0 var(--line-soft); border-radius: 0 0 8px 8px; }
+  .who { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--ink-2); }
+  .who em { font-style: normal; font-size: 11px; letter-spacing: .04em; color: var(--ink-4); }
+  .demo code {
+    font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 12px;
+    color: #7d8b9e;
+  }
+  .demo-note { margin-top: 12px; font-size: 12px; line-height: 1.7; color: #a8b3c2; }
+</style>
+</head>
+<body>
+  <main class="page">
+    <section class="intro">
+      <div class="brand"><span class="mark">OA</span><span class="brand-name">协同办公</span></div>
+
+      <div class="intro-body">
+        <p class="eyebrow">企业协同办公平台</p>
+        <h1>让申请、审批与组织协作<br>清晰地发生。</h1>
+        <p class="lede">统一的办公入口，清楚的流程状态，可靠的权限边界。</p>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="card">
+        <h2>员工登录</h2>
+        <p class="sub">使用企业账号进入工作台</p>
+
+        <form class="form" onsubmit="return false">
+          <label class="field"><span>登录账号</span><input placeholder="请输入登录账号" autocomplete="username"></label>
+          <label class="field"><span>密码</span><input type="password" placeholder="请输入密码" autocomplete="current-password"></label>
+          <button class="submit" type="submit">登录</button>
+        </form>
+
+        <div class="demo">
+          <p class="demo-title">开发环境快捷账号</p>
+          <ul>
+            <li><span class="who">普通员工<em>E003</em></span><code>demo.engineer</code></li>
+            <li><span class="who">技术部负责人<em>E002</em></span><code>demo.techlead</code></li>
+            <li><span class="who">系统管理员<em>E001</em></span><code>demo.director</code></li>
+          </ul>
+          <p class="demo-note">点击后自动填入账号，与仅供 Mock 使用的演示密码。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

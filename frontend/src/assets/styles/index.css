@@ -1,0 +1,106 @@
+:root {
+  /* 与 src/theme/tokens.ts 的 oaFont.family 保持一致（Ant Design Vue 主题令牌的唯一来源） */
+  font-family: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+  color: #172033;
+  background: #f3f6fb;
+  font-synthesis: none;
+  /* 兜底值：运行时会由 main.ts 的 applyThemeCssVariables() 用 src/theme 的令牌覆盖。
+     这里保留是为了在脚本执行前也有正确底色（并给单元测试里直接挂载的组件兜底）。
+     新增颜色请加到 src/theme/tokens.ts，不要只写在这里。 */
+  --oa-primary: #1f5ed6;
+  --oa-border: #e1e7ef;
+}
+
+* { box-sizing: border-box; }
+/* 「不低于 1024px」的意图用 min(1024px, 100%) 表达：
+   直接写 min-width: 1024px 会在 1024px 窗口下于经典滚动条环境溢出 15px（可用宽度只有 1009px）。
+   min(1024px, 100%) 保证宽屏按 1024 兜底、窄屏永不横向溢出。 */
+html, body, #app { min-width: min(1024px, 100%); min-height: 100%; margin: 0; }
+body { min-height: 100vh; }
+button, input { font: inherit; }
+
+/* --- Ant Design Vue reset 兼容层 ----------------------------------------------
+   main.ts 在项目样式之前引入了 ant-design-vue/dist/reset.css。
+   该 reset 会把 html 行高、h1~h6 字重、p 外边距归一化，
+   会让尚未迁移的 Element Plus 页面（登录页、工作台等）排版发生变化。
+   这里显式还原浏览器默认值，保证存量页面零变化。
+   存量页面全部迁移到 Ant Design Vue 后，可整段删除。 */
+html { line-height: normal; }
+h1, h2, h3, h4, h5, h6 { font-weight: 700; }
+p { margin: 1em 0; }
+
+/* 应用外壳（侧边栏 / 顶栏 / 主内容区）已迁移到 Ant Design Vue，
+   样式收在 src/layouts/AppLayout.vue 的 scoped 样式里；
+   原先 Element Plus 版的 .app-shell/.app-sidebar/.app-header/.app-main/.page-content/.avatar
+   已无任何引用，随迁移一并删除。 */
+.login-brand { display: flex; align-items: center; gap: 11px; font-size: 21px; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; color: #fff; background: linear-gradient(135deg, #3287ff, #164fc5); border-radius: 9px; font-size: 12px; font-weight: 800; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.page-heading h1 { margin: 0; font-size: 28px; }
+.page-heading p { margin: 7px 0 0; color: #68768b; }
+.dashboard-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+.metric-label, .metric, .department-name, .dashboard-grid small { display: block; }
+.metric, .department-name { margin: 14px 0 6px; font-size: 28px; }
+.dashboard-grid small { color: #7a8698; }
+.organization-grid { display: grid; grid-template-columns: minmax(240px, .7fr) minmax(420px, 1.3fr); gap: 24px; min-height: 360px; }
+.pagination { justify-content: flex-end; margin-top: 18px; }
+.error-page { display: grid; min-height: 100vh; place-items: center; background: #f3f6fb; }
+
+/* --- 登录页 ------------------------------------------------------------------
+   视觉基线：docs/frontend/mockups/login-redesign.html
+   三条规则：一个蓝（#1f5ed6）、一套字阶（12 / 13 / 14 / 22 / 32）、少用描边盒子。
+   颜色取自 --oa-primary 与下面的页面级变量（对应 src/theme/tokens.ts 的同名项）。 */
+.login-page {
+  /* 页面级调色与比例，改主题时与 src/theme/tokens.ts 同步 */
+  --login-navy-top: #13293f;
+  --login-navy-bottom: #0c1f34;
+  --login-text-strong: #172033;
+  --login-text: #38455c;
+  --login-text-muted: #9aa6b8;
+  --login-bg-page: #f6f8fc;
+
+  /* 让登录页内的 Element Plus 组件跟随品牌蓝。
+     EP 默认主色是 #409eff，与品牌色 #1f5ed6 不是同一个蓝；
+     light-3/5/7/8/9 与 dark-2 是 EP 由主色派生的 hover / active / 浅底，
+     必须一并覆盖，否则交互时颜色会闪回组件库默认蓝。 */
+  --el-color-primary: #1f5ed6;
+  --el-color-primary-rgb: 31, 94, 214;
+  --el-color-primary-light-3: #628ee2;
+  --el-color-primary-light-5: #8fafea;
+  --el-color-primary-light-7: #bccff3;
+  --el-color-primary-light-8: #d2dff7;
+  --el-color-primary-light-9: #e9effb;
+  --el-color-primary-dark-2: #194bab;
+  --el-border-radius-base: 8px;
+  /* el-input 的实际渲染高度 = --el-component-size - 2（EP 内部扣掉 2px）。
+     这里要的是 38px 输入框，所以给 40px。
+     浏览器实测：32→30、38→36、40→38、44→42。 */
+  --el-component-size: 40px;
+
+  display: grid;
+  grid-template-columns: minmax(440px, 47%) minmax(480px, 53%);
+  min-height: 100vh;
+}
+
+.login-intro { display: flex; flex-direction: column; padding: 46px clamp(48px, 5vw, 72px) 52px; color: #fff; background: linear-gradient(158deg, var(--login-navy-top) 0%, var(--login-navy-bottom) 100%); }
+.login-brand { font-size: 17px; }
+.login-brand .brand-mark { width: 30px; height: 30px; background: var(--oa-primary); border-radius: 8px; font-size: 11px; font-weight: 700; }
+.intro-copy { margin: auto 0; padding-bottom: 26px; }
+.login-intro .eyebrow { color: #7e9ac0; font-size: 13px; font-weight: 400; letter-spacing: .1em; }
+.login-intro h1 { margin: 22px 0 0; font-size: 32px; font-weight: 600; line-height: 1.6; letter-spacing: .01em; color: #f2f6fc; }
+.login-intro .lede { margin: 18px 0 0; max-width: 360px; font-size: 14px; line-height: 1.9; color: #a7bad2; }
+
+.login-panel { display: grid; place-items: center; padding: 40px; background: var(--login-bg-page); }
+/* 表单项间距走 EP 自己的变量（--el-form-item-margin-bottom），不再直接写 margin-bottom */
+.login-card { width: min(396px, 100%); padding: 40px 40px 34px; background: #fff; border: 1px solid #e9eff7; border-radius: 14px; box-shadow: 0 8px 30px rgba(15, 43, 80, .055); --el-form-item-margin-bottom: 16px; }
+.login-card h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .01em; color: var(--login-text-strong); }
+.login-card > p { margin: 7px 0 24px; font-size: 13px; color: var(--login-text-muted); }
+.login-card .el-alert { margin-bottom: 16px; }
+.login-card .el-form-item__label { padding-bottom: 7px; font-size: 13px; font-weight: 500; line-height: 1.4; color: #5b6a80; }
+.login-card .el-input__wrapper { padding: 0 12px; }
+.login-button { width: 100%; height: 41px; margin-top: 6px; font-weight: 500; letter-spacing: .02em; }
+
+@media (max-width: 1180px) {
+  .login-intro { padding: 40px 44px 44px; }
+  .dashboard-grid { grid-template-columns: 1fr; }
+}

@@ -1,4 +1,5 @@
-USE oa_demo;
+-- 仅用于本机测试数据。
+USE oa_auth_test;
 WITH expected(name) AS (
  SELECT 'sys_user' UNION ALL SELECT 'org_employee' UNION ALL SELECT 'org_department'
  UNION ALL SELECT 'org_position' UNION ALL SELECT 'sys_role' UNION ALL SELECT 'sys_permission'

@@ -11,6 +11,7 @@ secrets*
 application-prod*
 application-production*
 application-local*
+!backend/src/main/resources/application-local.yml
 *.local.properties
 .idea/
 *.iml
@@ -37,6 +38,28 @@ backups/
 *.xlsx
 *.xls
 *.sql
+!database/16_oa_schema_comments.sql
 !database/01_schema.sql
 !database/02_init_data.sql
 !database/03_verify.sql
+!database/04_seed_15_employees.sql
+!database/05_auth_session.sql
+!database/06_auth_refresh_retry.sql
+!database/07_leave_flowable_v1.sql
+!database/08_leave_event.sql
+!database/09_business_trip.sql
+!database/10_business_trip_event.sql
+!database/11_travel_expense_draft.sql
+!database/12_expense_draft_idempotency.sql
+!database/13_travel_expense_flow.sql
+!database/14_travel_expense_event.sql
+!database/15_employee_contact.sql
+!database/17_oa_schema_comments.sql
+!database/18_employee_profile.sql
+!database/19_im_direct.sql
+!database/20_work_collaboration.sql
+!database/21_personal_schedule.sql
+!database/22_expense_application.sql
+
+# 设计排版稿、渲染脚本与验收截图：属于设计过程产物，不入库（文件继续保留在本地磁盘）
+design-mockups/

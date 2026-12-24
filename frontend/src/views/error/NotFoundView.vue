@@ -1,0 +1,1 @@
+<template><main class="error-page"><el-result icon="info" title="404" sub-title="没有找到你要访问的页面"><template #extra><el-button type="primary" @click="$router.push('/dashboard')">返回工作台</el-button></template></el-result></main></template>

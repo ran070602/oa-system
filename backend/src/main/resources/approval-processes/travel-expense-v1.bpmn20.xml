@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:flowable="http://flowable.org/bpmn" targetNamespace="urn:oa:travel-expense">
+  <process id="oaTravelExpenseV1" name="差旅报销审批 V1" isExecutable="true">
+    <startEvent id="start" />
+    <sequenceFlow id="flow1" sourceRef="start" targetRef="firstApproval" />
+    <userTask id="firstApproval" name="一级审批" flowable:assignee="${firstApprover}" />
+    <sequenceFlow id="flow2" sourceRef="firstApproval" targetRef="secondRequired" />
+    <exclusiveGateway id="secondRequired" default="endFlow" />
+    <sequenceFlow id="secondFlow" sourceRef="secondRequired" targetRef="secondApproval"><conditionExpression xsi:type="tFormalExpression"><![CDATA[${secondApprover != null}]]></conditionExpression></sequenceFlow>
+    <userTask id="secondApproval" name="二级审批" flowable:assignee="${secondApprover}" />
+    <sequenceFlow id="flow3" sourceRef="secondApproval" targetRef="end" />
+    <sequenceFlow id="endFlow" sourceRef="secondRequired" targetRef="end" />
+    <endEvent id="end" />
+  </process>
+</definitions>
